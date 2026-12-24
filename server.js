@@ -2,6 +2,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -27,9 +28,34 @@ async function body(req) {
   }
   return JSON.parse(raw || "{}");
 }
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+function signSession(exp) {
+  return createHmac("sha256", accessToken).update(String(exp)).digest("hex");
+}
+function validSession(req) {
+  if (!accessToken) return false;
+  const cookies = Object.fromEntries((req.headers.cookie || "").split(";").map(v => v.trim()).filter(Boolean).map(v => {
+    const i = v.indexOf("=");
+    return i < 0 ? [v, ""] : [v.slice(0, i), decodeURIComponent(v.slice(i + 1))];
+  }));
+  const [expText, signature] = (cookies.jarvis_session || "").split(".");
+  const exp = Number(expText);
+  if (!Number.isSafeInteger(exp) || exp <= Math.floor(Date.now() / 1000) || !signature) return false;
+  return safeEqual(signature, signSession(exp));
+}
 function authorized(req) {
   if (!accessToken) return false;
-  return req.headers.authorization === `Bearer ${accessToken}`;
+  const bearer = req.headers.authorization || "";
+  return safeEqual(bearer, `Bearer ${accessToken}`) || validSession(req);
+}
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
 function rateLimit(req) {
   const ip = req.socket.remoteAddress || "unknown";
@@ -43,10 +69,19 @@ function rateLimit(req) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    if (req.method === "GET" && url.pathname === "/api/session") {
+      if (!accessToken) return send(res, 503, { error: "Oturum servisi yapılandırılmadı." });
+      if (req.headers.origin && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
+      const exp = Math.floor(Date.now() / 1000) + 900;
+      const cookie = `jarvis_session=${exp}.${signSession(exp)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=900`;
+      res.writeHead(204, { "set-cookie": cookie, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      return res.end();
+    }
     if (req.method === "GET" && url.pathname === "/api/health") {
       return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), model: apiKey ? modelName : null });
     }
     if (req.method === "POST" && url.pathname === "/api/agent/decide") {
+      if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Simülasyon erişim anahtarı gerekli." });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
       if (!apiKey) return send(res, 503, { error: "AI motoru henüz yapılandırılmadı. Sunucuya AI_BASE_URL, AI_API_KEY ve AI_MODEL eklenmeli." });
