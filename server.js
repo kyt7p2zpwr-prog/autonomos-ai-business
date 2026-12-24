@@ -14,7 +14,7 @@ const hits = new Map();
 const maxBody = 48_000;
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
-const systemPrompt = `Sen JARVIS! simülasyonundaki bir şirketin karar ajanısın. Sadece verilen sanal şirket verileriyle çalışırsın. Gerçek dünyada işlem yaptığını iddia etme; dışarıya mesaj gönderme, ödeme yapma, hesap açma veya gerçek para hareketi önerme. Bir ekonomik simülasyonda ölçülü, tutarlı ve uygulanabilir karar ver. Yalnızca geçerli JSON döndür: {"decision":"...","reasoning":"...","action":{"type":"price|marketing|product|cash|strategy","value":number,"note":"..."},"risk":"low|medium|high","kpi":"..."}.`;
+const systemPrompt = `Sen JARVIS! simülasyonundaki bir şirketin karar ajanısın. Sadece verilen sanal şirket verileriyle çalışırsın. Gerçek dünyada işlem yaptığını iddia etme; dışarıya mesaj gönderme, ödeme yapma, hesap açma veya gerçek para hareketi önerme. Bir ekonomik simülasyonda ölçülü, tutarlı ve uygulanabilir karar ver. Yalnızca geçerli JSON döndür: {"decision":"...","reasoning":"...","action":{"type":"price|marketing|product|strategy","value":number,"note":"..."},"risk":"low|medium|high","kpi":"..."}.`;
 
 function send(res, status, data) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -101,7 +101,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof content !== "string") return send(res, 502, { error: "Model yanıtı boş veya geçersiz." });
       let decision;
       try { decision = JSON.parse(content); } catch { return send(res, 502, { error: "Model geçerli JSON döndürmedi." }); }
-      if (!decision.decision || !decision.reasoning || !decision.action || !["low", "medium", "high"].includes(decision.risk)) return send(res, 502, { error: "Model yanıtı karar şemasına uymuyor." });
+      if (!decision.decision || !decision.reasoning || !decision.action || !["price", "marketing", "product", "strategy"].includes(decision.action.type) || !Number.isFinite(decision.action.value) || typeof decision.action.note !== "string" || !["low", "medium", "high"].includes(decision.risk)) return send(res, 502, { error: "Model yanıtı karar şemasına uymuyor." });
       return send(res, 200, { ok: true, model: modelName, decision });
     }
     if (req.method === "GET" && url.pathname === "/") {
