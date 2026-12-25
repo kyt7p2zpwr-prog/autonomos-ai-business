@@ -80,6 +80,42 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/health") {
       return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), model: apiKey ? modelName : null });
     }
+    if (req.method === "POST" && url.pathname === "/api/agent/round") {
+      if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
+      if (!authorized(req)) return send(res, 401, { error: "Simülasyon erişim anahtarı gerekli." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+      if (!apiKey) return send(res, 503, { error: "AI motoru henüz yapılandırılmadı. Sunucuya AI_BASE_URL, AI_API_KEY ve AI_MODEL eklenmeli." });
+      const input = await body(req);
+      if (!input.company || typeof input.company !== "object") return send(res, 400, { error: "Şirket bağlamı gerekli." });
+      const roundPrompt = `Sen JARVIS! sanal iş simülasyonunda beş ayrı uzman ajanın koordinasyon toplantısını yönetiyorsun.
+Her rol kendi uzmanlığıyla tek bir karar üretir. Yalnızca verilen sanal şirket/pazar verisini kullan; gerçek dünyada işlem yaptığını iddia etme.
+Tam olarak şu beş rol için birer karar döndür: CEO / Strateji, Ürün ajanı, Pazarlama ajanı, Satış ajanı, Finans ajanı.
+Yalnızca geçerli JSON döndür: {"decisions":[{"role":"CEO / Strateji","decision":"...","reasoning":"...","action":{"type":"price|marketing|product|strategy","value":number,"note":"..."},"risk":"low|medium|high","kpi":"..."}]}.
+Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy için value 0. Her karar ölçülü, uygulanabilir ve şirketin nakit durumuyla uyumlu olsun. Finans ajanı nakit ve gider riskini, ürün ajanı kaliteyi, pazarlama ajanı bütçeyi, satış ajanı fiyat/müşteri dönüşümünü, CEO ajanı genel stratejiyi değerlendirsin. Beş rolün tamamını bir kez kullan.`;
+      const context = JSON.stringify({ company: input.company, market: input.market || {}, competitors: input.competitors || [] });
+      const response = await fetch(`${modelBase}/chat/completions`, {
+        method: "POST",
+        headers: { "authorization": `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: modelName, temperature: 0.3, response_format: { type: "json_object" }, messages: [{ role: "system", content: roundPrompt }, { role: "user", content: context }] }),
+        signal: AbortSignal.timeout(25_000)
+      });
+      if (!response.ok) return send(res, 502, { error: "Model sağlayıcısından yanıt alınamadı.", providerStatus: response.status });
+      const result = await response.json();
+      const content = result.choices?.[0]?.message?.content;
+      if (typeof content !== "string") return send(res, 502, { error: "Model yanıtı boş veya geçersiz." });
+      let payload;
+      try { payload = JSON.parse(content); } catch { return send(res, 502, { error: "Model geçerli JSON döndürmedi." }); }
+      const requiredRoles = ["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"];
+      if (!Array.isArray(payload.decisions) || payload.decisions.length !== requiredRoles.length) return send(res, 502, { error: "Ajan toplantısı beş karar üretmedi." });
+      const seen = new Set();
+      for (const d of payload.decisions) {
+        if (!requiredRoles.includes(d.role) || seen.has(d.role) || typeof d.decision !== "string" || !d.decision.trim() || typeof d.reasoning !== "string" || !d.action || !["price", "marketing", "product", "strategy"].includes(d.action.type) || !Number.isFinite(d.action.value) || typeof d.action.note !== "string" || !["low", "medium", "high"].includes(d.risk)) return send(res, 502, { error: "Ajan kararı doğrulama denetiminden geçemedi." });
+        if ((d.action.type === "price" && (d.action.value < 1 || d.action.value > 100000)) || (["marketing", "product"].includes(d.action.type) && (d.action.value < 0 || d.action.value > 100)) || (d.action.type === "strategy" && d.action.value !== 0)) return send(res, 502, { error: "Ajan eylemi izin verilen sınırların dışında." });
+        seen.add(d.role);
+      }
+      if (requiredRoles.some(role => !seen.has(role))) return send(res, 502, { error: "Ajan toplantısında eksik rol var." });
+      return send(res, 200, { ok: true, model: modelName, decisions: payload.decisions });
+    }
     if (req.method === "POST" && url.pathname === "/api/agent/decide") {
       if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Simülasyon erişim anahtarı gerekli." });
