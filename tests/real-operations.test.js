@@ -9,6 +9,9 @@ function harness({ rows = [], queryError = null } = {}) {
       calls.push({ sql, params });
       if (queryError) throw queryError;
       if (sql.includes("FROM products p JOIN businesses")) return { rows };
+      if (sql.includes("FROM products WHERE id")) return { rows };
+      if (sql.includes("FROM businesses WHERE id")) return { rows: [{ workspace_id: "123e4567-e89b-42d3-a456-426614174001" }] };
+      if (sql.includes("UPDATE products SET status")) return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174003", status: "published", public_url: "/store/123e4567-e89b-42d3-a456-426614174003" }] };
       if (sql.includes("INSERT INTO orders")) return { rows: [{ id: "order-1", total_minor: 2500, status: "pending" }] };
       return { rows: [] };
     },
@@ -79,4 +82,35 @@ test("requires consent evidence fields, not only a boolean flag", async () => {
   assert.equal(h.sent[0].status, 400);
   assert.match(h.sent[0].data.error, /rıza kaynağı/);
   assert.equal(h.calls.length, 0);
+});
+
+test("requires explicit confirmation before publishing a product", async () => {
+  const h = harness();
+  await handleRealOperations({
+    req: { method: "POST" }, res: {},
+    url: new URL("https://jarvis.test/api/real/products/123e4567-e89b-42d3-a456-426614174003/publish"),
+    pool: h.pool, send: h.send, body: async () => ({ businessId: "123e4567-e89b-42d3-a456-426614174000" })
+  });
+  assert.equal(h.sent[0].status, 400);
+  assert.equal(h.calls.some(c => c.sql.includes("UPDATE products SET status")), false);
+});
+
+test("publishes a complete product only after explicit confirmation and audits it", async () => {
+  const h = harness({ rows: [{
+    id: "123e4567-e89b-42d3-a456-426614174003",
+    business_id: "123e4567-e89b-42d3-a456-426614174000",
+    name: "Test product", description: "A complete product description with enough detail.",
+    price_minor: "2500", status: "draft"
+  }] });
+  await handleRealOperations({
+    req: { method: "POST" }, res: {},
+    url: new URL("https://jarvis.test/api/real/products/123e4567-e89b-42d3-a456-426614174003/publish"),
+    pool: h.pool, send: h.send, body: async () => ({
+      businessId: "123e4567-e89b-42d3-a456-426614174000", confirmPublish: true
+    })
+  });
+  assert.equal(h.sent[0].status, 200);
+  assert.equal(h.sent[0].data.product.status, "published");
+  assert.equal(h.sent[0].data.checkout.available, false);
+  assert.equal(h.calls.some(c => c.sql.includes("INSERT INTO audit_events")), true);
 });
