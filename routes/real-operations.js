@@ -30,12 +30,66 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
     if (!uuidPattern.test(workspaceId)) return send(res, 400, { error: "Geçerli workspaceId gerekli." });
     if (email && (email.length > 254 || !emailPattern.test(email))) return send(res, 400, { error: "Geçerli e-posta adresi gerekli." });
     if (!displayName && !email) return send(res, 400, { error: "Müşteri adı veya e-posta adresi gerekli." });
-    if (input.consent !== true) return send(res, 400, { error: "Müşteri bilgilerini kaydetmek için açık rıza onayı gerekli." });
+    const consentSource = typeof input.consentSource === "string" ? input.consentSource.trim().slice(0, 120) : "";
+    const consentPurpose = typeof input.consentPurpose === "string" ? input.consentPurpose.trim().slice(0, 500) : "";
+    const noticeVersion = typeof input.privacyNoticeVersion === "string" ? input.privacyNoticeVersion.trim().slice(0, 40) : "";
+    if (input.consent !== true || !consentSource || !consentPurpose || !noticeVersion) {
+      return send(res, 400, { error: "Açık rıza, rıza kaynağı, belirli işleme amacı ve gizlilik bildirimi sürümü zorunlu." });
+    }
     const result = await pool.query(
-      "INSERT INTO customers (workspace_id, email, display_name, consent_status) VALUES ($1, $2, $3, 'granted') RETURNING id, workspace_id, email, display_name, consent_status, created_at",
-      [workspaceId, email, displayName]
+      `INSERT INTO customers
+       (workspace_id, email, display_name, consent_status, consent_at, consent_source, consent_purpose, privacy_notice_version)
+       VALUES ($1, $2, $3, 'granted', now(), $4, $5, $6)
+       RETURNING id, workspace_id, email, display_name, consent_status, consent_at, consent_source, consent_purpose, privacy_notice_version, created_at`,
+      [workspaceId, email, displayName, consentSource, consentPurpose, noticeVersion]
     );
     return send(res, 201, { ok: true, customer: result.rows[0] });
+  }
+
+  const publishMatch = url.pathname.match(/^\/api\/real\/products\/([0-9a-f-]{36})\/publish$/i);
+  if (req.method === "POST" && publishMatch) {
+    const productId = publishMatch[1];
+    const input = await body(req);
+    const businessId = String(input.businessId || "");
+    if (!uuidPattern.test(productId) || !uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli productId ve businessId gerekli." });
+    if (input.confirmPublish !== true) return send(res, 400, { error: "Yayımlama için açık yönetici onayı gerekli." });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query(
+        "SELECT id, business_id, name, description, price_minor, status FROM products WHERE id = $1 AND business_id = $2 FOR UPDATE",
+        [productId, businessId]
+      );
+      const product = found.rows[0];
+      if (!product) {
+        await client.query("ROLLBACK");
+        return send(res, 404, { error: "Ürün bu işletmeye ait değil veya bulunamadı." });
+      }
+      if (!["draft", "ready"].includes(product.status)) {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Yalnızca taslak veya hazır ürün yayımlanabilir." });
+      }
+      if (!product.description || product.description.trim().length < 30 || !Number.isSafeInteger(Number(product.price_minor)) || Number(product.price_minor) <= 0) {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Yayımlama için en az 30 karakterlik ürün açıklaması ve geçerli pozitif fiyat gerekli." });
+      }
+      const published = await client.query(
+        "UPDATE products SET status = 'published', public_url = $3 WHERE id = $1 AND business_id = $2 RETURNING id, business_id, name, description, price_minor, currency, status, public_url, created_at",
+        [productId, businessId, `/store/${productId}`]
+      );
+      const business = await client.query("SELECT workspace_id FROM businesses WHERE id = $1", [businessId]);
+      await client.query(
+        "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1, $2, 'user', 'product.published', $3::jsonb)",
+        [business.rows[0]?.workspace_id || null, businessId, JSON.stringify({ productId, publicUrl: `/store/${productId}`, explicitConfirmation: true })]
+      );
+      await client.query("COMMIT");
+      return send(res, 200, { ok: true, product: published.rows[0], publicPath: `/store/${productId}`, checkout: { available: false, message: "Ödeme alınamaz; ödeme sağlayıcısı henüz bağlanmadı." } });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   if (req.method === "GET" && url.pathname === "/api/real/orders") {

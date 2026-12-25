@@ -101,6 +101,38 @@ const server = http.createServer(async (req, res) => {
         return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "unavailable" });
       }
     }
+    if (req.method === "GET" && /^\/store\/[0-9a-f-]{36}$/i.test(url.pathname)) {
+      const productId = url.pathname.slice("/store/".length);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productId)) return send(res, 404, { error: "Ürün bulunamadı." });
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
+      const result = await pool.query(
+        `SELECT p.id, p.name, p.description, p.price_minor, p.currency, p.created_at,
+                b.name AS business_name
+         FROM products p JOIN businesses b ON b.id = p.business_id
+         WHERE p.id = $1 AND p.status = 'published'`,
+        [productId]
+      );
+      if (!result.rows[0]) return send(res, 404, { error: "Ürün bulunamadı veya yayımdan kaldırıldı." });
+      const product = result.rows[0];
+      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      })[char]);
+      const price = (Number(product.price_minor) / 100).toLocaleString("tr-TR", {
+        style: "currency", currency: product.currency || "TRY"
+      });
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "public, max-age=60",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        "x-content-type-options": "nosniff"
+      });
+      return res.end(`<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(product.name)} · JARVIS</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#101116;color:#f5f1e8;font:16px system-ui,sans-serif}.card{width:min(100%,680px);padding:32px;border:1px solid #37343a;border-radius:18px;background:#191a21}.brand{color:#d9b979;letter-spacing:.14em;font-weight:800}h1{font-size:clamp(25px,5vw,38px);margin:28px 0 8px}.business{color:#b7ad9b}.description{line-height:1.7;white-space:pre-wrap;margin:24px 0}.price{font-size:30px;color:#e4c98e;font-weight:800}.notice{margin-top:24px;padding:14px;border-left:3px solid #d9b979;background:#25232a;color:#ddd4c4;line-height:1.5;font-size:14px}
+</style></head><body><main class="card"><div class="brand">JARVIS! · ÜRÜN</div><h1>${escapeHtml(product.name)}</h1><div class="business">${escapeHtml(product.business_name)}</div><p class="description">${escapeHtml(product.description)}</p><div class="price">${escapeHtml(price)}</div><div class="notice">Bu ürün sayfası yayındadır. Güvenli ödeme altyapısı henüz bağlanmadığı için şu anda satın alma veya ödeme alınması mümkün değildir.</div></main></body></html>`);
+    }
     if (url.pathname.startsWith("/api/real/") && url.pathname !== "/api/real/status") {
       if (req.headers.cookie && (req.headers.origin ? !sameOrigin(req) : req.method !== "GET")) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });

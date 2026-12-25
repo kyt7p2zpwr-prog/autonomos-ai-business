@@ -80,3 +80,9 @@ CREATE INDEX IF NOT EXISTS idx_orders_business_created ON orders(business_id,cre
 CREATE INDEX IF NOT EXISTS idx_ledger_business_occurred ON ledger_entries(business_id,occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_approvals_business_status ON action_approvals(business_id,status);
 CREATE INDEX IF NOT EXISTS idx_audit_business_created ON audit_events(business_id,created_at DESC);
+
+-- Add auditable consent metadata without overwriting existing customer records.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_source TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_purpose TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS privacy_notice_version TEXT;

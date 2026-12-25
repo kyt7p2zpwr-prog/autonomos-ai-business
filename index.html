@@ -210,7 +210,7 @@ function renderRealData(){
  bs.value=selectedRealBusiness||'';
  $('realBusinessList').innerHTML=realBusinesses.map(b=>'<div class="item"><div class="item-main"><b>'+esc(b.name)+'</b><small>'+esc(b.status)+' · '+esc(b.legal_status)+'</small></div><span class="pill">6 ajan kaydı</span></div>').join('')||'<div class="empty">Henüz gerçek işletme kaydı yok.</div>';
  $('realOpportunityList').innerHTML=realOpportunities.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.title)+'</b><small>'+esc(o.target_customer)+' · '+esc(o.status)+' · '+(Array.isArray(o.evidence)?o.evidence.length:0)+' kaynak</small></div></div>').join('')||'<div class="empty">Seçili işletmede araştırma fırsatı yok.</div>';
- $('realProductList').innerHTML=realProducts.map(p=>'<div class="item"><div class="item-main"><b>'+esc(p.name)+'</b><small>'+esc(p.status)+' · taslak</small></div><b>'+realMoney(p.price_minor)+'</b></div>').join('')||'<div class="empty">Seçili işletmede ürün taslağı yok.</div>';
+ $('realProductList').innerHTML=realProducts.map(p=>{const publicPath=typeof p.public_url==='string'&&/^\/store\/[0-9a-f-]{36}$/i.test(p.public_url)?p.public_url:'';const action=p.status==='published'&&publicPath?'<a href="'+esc(publicPath)+'" target="_blank" rel="noopener">Ürün sayfasını aç</a>':(['draft','ready'].includes(p.status)?'<button class="primary" onclick="publishRealProduct(\''+esc(p.id)+'\')">Yayımla</button>':'');return '<div class="item"><div class="item-main"><b>'+esc(p.name)+'</b><small>'+esc(p.status)+' · '+(p.status==='published'?'herkese açık sayfa': 'ürün kaydı')+'</small></div><div class="actions"><b>'+realMoney(p.price_minor)+'</b>'+action+'</div></div>';}).join('')||'<div class="empty">Seçili işletmede ürün taslağı yok.</div>';
  $('realAgentList').innerHTML=realAgents.map(a=>'<div class="item"><div class="item-main"><b>'+esc(a.role)+'</b><small>'+esc(a.status)+' · rol kaydı; henüz çalışan AI ajanı değil</small></div></div>').join('')||'<div class="empty">Seçili işletmede ajan rolü yok.</div>';
  $('realOrderList').innerHTML=realOrders.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.product_name)+' × '+o.quantity+'</b><small>'+esc(o.status)+' · '+esc(o.created_at)+'</small></div><b>'+realMoney(o.total_minor)+'</b></div>').join('')||'<div class="empty">Henüz sipariş kaydı yok. Siparişler yalnızca yayımlanmış ürünlerden oluşturulabilir.</div>';
 }
@@ -246,6 +246,18 @@ async function createRealBusiness(){
 async function createRealOpportunity(){
  try{if(!selectedRealBusiness)throw new Error('Önce bir gerçek işletme oluştur ve seç.');const date=$('realOpportunityDate').value;if(!date)throw new Error('Kaynak gözlem tarihi gerekli.');const toMinor=id=>Math.round(Number($(id).value||0)*100);await realRequest('/api/real/opportunities','POST',{businessId:selectedRealBusiness,title:$('realOpportunityTitle').value.trim(),problem:$('realOpportunityProblem').value.trim(),targetCustomer:$('realOpportunityCustomer').value.trim(),evidence:[{url:$('realOpportunityUrl').value.trim(),observedAt:new Date(date+'T12:00:00Z').toISOString()}],estimatedCostMinor:toMinor('realOpportunityCost'),proposedPriceMinor:toMinor('realOpportunityPrice')});await loadRealData();alert('Fırsat araştırma kaydı oluşturuldu. Henüz doğrulanmış fırsat olarak işaretlenmedi.');}
  catch(e){alert(e.message);}
+}
+async function publishRealProduct(productId){
+ const product=realProducts.find(p=>p.id===productId);
+ if(!product||!selectedRealBusiness)throw new Error('Yayımlanacak ürün veya işletme bulunamadı.');
+ if(!['draft','ready'].includes(product.status))return;
+ if(!product.description||product.description.trim().length<30){alert('Yayımlamadan önce ürün açıklamasını en az 30 karakter olacak şekilde tamamla.');return;}
+ if(!confirm('“'+product.name+'” ürünü herkese açık olarak yayımlanacak. Ödeme altyapısı henüz bağlı olmadığı için müşteriler satın alamayacak. Devam edilsin mi?'))return;
+ try{
+  const result=await realRequest('/api/real/products/'+encodeURIComponent(productId)+'/publish','POST',{businessId:selectedRealBusiness,confirmPublish:true});
+  await loadRealData();
+  alert('Ürün sayfası yayımlandı: '+result.publicPath+'\\nÖdeme alma henüz etkin değil.');
+ }catch(e){alert(e.message||'Ürün yayımlanamadı.');}
 }
 async function createRealProduct(){
  try{if(!selectedRealBusiness)throw new Error('Önce bir gerçek işletme oluştur ve seç.');const priceMinor=Math.round(Number($('realProductPrice').value)*100);await realRequest('/api/real/products','POST',{businessId:selectedRealBusiness,name:$('realProductName').value.trim(),description:$('realProductDescription').value.trim(),priceMinor});$('realProductName').value='';$('realProductDescription').value='';await loadRealData();alert('Ürün taslağı gerçek veritabanına kaydedildi. Henüz yayımlanmadı veya satışa açılmadı.');}
