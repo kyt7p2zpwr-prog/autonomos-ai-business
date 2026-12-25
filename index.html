@@ -31,17 +31,75 @@ function tx(c,type,amount,desc){state.tx.unshift({day:state.day,company:c,type,a
 function advanceDay(){if(!state.companies.some(c=>c.status==='active')){alert('Aktif şirket kalmadı. Yeni şirket kur veya simülasyonu sıfırla.');return}state.day++;let keys=Object.keys(state.market);keys.forEach(k=>{let m=state.market[k];m.demand=Math.max(25,Math.min(100,m.demand+(Math.random()*8-3.5)));m.competition=Math.max(20,Math.min(95,m.competition+(Math.random()*4-1.2)))});
 state.event=pick(['Bir sosyal medya trendi pazara yeni talep getirdi.','Tedarik maliyetleri yükseldi; verimli şirketler avantajlı.','Yeni rakipler pazara girdi. Fiyat rekabeti arttı.','Müşteriler ürün kalitesine daha fazla önem veriyor.','Ekonomik iyimserlik arttı; satın alma eğilimi yükseldi.','Pazarda durgunluk: pazarlama verimliliği kritik.']);
 let active=state.companies.filter(c=>c.status==='active');active.forEach(c=>runCompany(c,active.length));let cash=active.reduce((s,c)=>s+c.cash,0);active.forEach(c=>{c.share= cash?c.cash/cash*100:0});save();render()}
-function runCompany(c,count){let m=state.market[c.sector],s=sectors[c.sector],other=state.companies.filter(x=>x.status==='active'&&x.sector===c.sector&&x.id!==c.id);let rivalPressure=other.length?Math.min(30,other.length*7):0;let margin=(c.price-s.cost)/Math.max(c.price,1);let choice;
-if(c.cash< s.cost*3){c.marketing=Math.max(10,c.marketing-7);c.price=Math.min(c.price*1.08,s.price*2);choice='nakit koruma';log(c.name,'Finans ajanı','Nakit rezervi kritik. Pazarlama harcaması azaltıldı, fiyat marjı iyileştirildi.')}
-else if(c.quality<82&&c.cash>s.cost*9){c.quality=Math.min(95,c.quality+4);choice='ürün geliştirme';let spend= Math.round(s.cost*2.2);c.cash-=spend;c.costs+=spend;tx(c.name,'gider',spend,'Ürün geliştirme yatırımı');log(c.name,'Ürün ajanı','Müşteri memnuniyetini artırmak için ürün kalitesini '+c.quality+' seviyesine yükseltti.')}
-else if(m.demand>70&&c.marketing<75&&c.cash>s.cost*6){let spend=Math.round(s.cost*1.5);c.cash-=spend;c.costs+=spend;c.marketing=Math.min(90,c.marketing+8);tx(c.name,'gider',spend,'Pazarlama kampanyası');choice='büyüme pazarlaması';log(c.name,'Pazarlama ajanı','Talep yüksek. '+money(spend)+' sanal bütçeyle pazarlama yatırımı yaptı.')}
-else if(margin<.35){c.price=Math.round(c.price*1.12);choice='fiyat optimizasyonu';log(c.name,'Satış ajanı','Birim marj düşük. Fiyatı %12 artırarak kârlılığı korumayı denedi.')}
-else{c.price=Math.max(s.price*.65,Math.round(c.price*(Math.random()>.55?.97:1.015)));choice='pazar penetrasyonu';log(c.name,'CEO ajanı','Rakip fiyatları ve talebi değerlendirerek '+choice+' stratejisini seçti.')}
-c.strategy=choice||'operasyon optimizasyonu';c.daysAlive++;
-let priceFactor=Math.max(.25,1-Math.abs(c.price-s.price)/Math.max(s.price,1)*.72);let qualityFactor=.55+c.quality/110;let marketingFactor=.5+c.marketing/100;let conversion=(m.demand/75)*priceFactor*qualityFactor*marketingFactor*(1-rivalPressure/100);let buyers=Math.max(0,Math.round((2+Math.random()*5)*conversion));let unitCost=s.cost*(1+(Math.random()*.16));let revenue=buyers*c.price;let variable=buyers*unitCost;let overhead=Math.round(160+c.marketing*2.5);
-if(revenue>0){c.cash+=revenue-variable-overhead;c.revenue+=revenue;c.costs+=variable+overhead;c.customers+=buyers;state.customers+=buyers;tx(c.name,'gelir',revenue,buyers+' sanal müşteri / '+c.product);tx(c.name,'gider',Math.round(variable+overhead),'Üretim ve günlük operasyon');log(c.name,'Satış ajanı',buyers+' müşteri kazandı; '+money(revenue)+' sanal gelir, '+money(revenue-variable-overhead)+' günlük net sonuç.')}
-else{c.cash-=overhead;c.costs+=overhead;tx(c.name,'gider',overhead,'Günlük operasyon');log(c.name,'Finans ajanı','Satış gerçekleşmedi. Sabit gider '+money(overhead)+' olarak kaydedildi.')}
-c.lastDecision=choice||'Operasyon optimizasyonu';if(c.cash< -s.cost*4){c.status='bankrupt';state.closed++;log(c.name,'Sistem','Şirketin sanal nakdi tükendi; iflas ederek simülasyondan çıktı.')}
+function runCompany(c,count){
+ const m=state.market[c.sector],s=sectors[c.sector];
+ const rivals=state.companies.filter(x=>x.status==='active'&&x.sector===c.sector&&x.id!==c.id);
+ const rivalPressure=Math.min(35,rivals.length*6);
+ const rivalPrice=rivals.length?rivals.reduce((n,x)=>n+x.price,0)/rivals.length:s.price;
+ const cashStart=c.cash;
+ // 1) Finance agent: set a conservative daily spending envelope.
+ const reserveTarget=s.cost*5;
+ const financeMode=c.cash<reserveTarget?'cash-defence':'balanced-growth';
+ const spendCap=Math.max(0,Math.min(c.cash*.06,s.cost*2.5));
+ log(c.name,'Finans ajanı',financeMode==='cash-defence'?'Nakit rezervi düşük. Yeni yatırım ve pazarlama harcamaları sınırlandırıldı.':'Günlük harcama tavanı '+money(spendCap)+' olarak belirlendi.');
+ // 2) CEO agent: choose a company-wide strategy from market conditions.
+ let strategy;
+ if(c.cash<reserveTarget)strategy='Nakit koruma';
+ else if(m.demand>75&&m.competition<70)strategy='Talep fırsatını büyüt';
+ else if(m.competition>75)strategy='Farklılaşma ve kalite';
+ else strategy='Kontrollü pazar büyümesi';
+ c.strategy=strategy;
+ log(c.name,'CEO / Strateji ajanı','Pazar talebi '+Math.round(m.demand)+'/100, rekabet '+Math.round(m.competition)+'/100. Strateji: '+strategy+'.');
+ // 3) Product agent: improve quality only when the company can afford it.
+ let productSpend=0;
+ if(c.quality<88&&c.cash>reserveTarget+s.cost*2&&spendCap>=s.cost*.8){
+  productSpend=Math.min(Math.round(s.cost*.8),Math.round(spendCap*.45));
+  c.quality=Math.min(95,c.quality+2);
+  c.cash-=productSpend;c.costs+=productSpend;tx(c.name,'gider',productSpend,'Ürün kalite geliştirme');
+  log(c.name,'Ürün ajanı','Ürün kalitesi '+c.quality+'/100 seviyesine çıkarıldı; yatırım '+money(productSpend)+'.');
+ }else{
+  log(c.name,'Ürün ajanı',c.quality>=88?'Ürün kalitesi rekabetçi seviyede; yatırım ertelendi.':'Nakit rezervini korumak için ürün yatırımı ertelendi.');
+ }
+ // 4) Marketing agent: adjust reach and buy a bounded campaign when affordable.
+ let marketingSpend=0;
+ const targetMarketing=m.demand>70?Math.min(82,55+Math.round((m.demand-70)*.7)):Math.max(25,45-Math.round((70-m.demand)*.5));
+ if(c.cash>reserveTarget&&spendCap>0){
+  if(c.marketing<targetMarketing){
+   const bump=Math.min(5,targetMarketing-c.marketing);
+   marketingSpend=Math.min(Math.round(s.cost*.65),Math.round(spendCap*.4));
+   if(marketingSpend>0){c.marketing=Math.min(90,c.marketing+bump);c.cash-=marketingSpend;c.costs+=marketingSpend;tx(c.name,'gider',marketingSpend,'Pazarlama kampanyası');}
+  }else if(c.marketing>targetMarketing+12)c.marketing=Math.max(20,c.marketing-3);
+ }
+ log(c.name,'Pazarlama ajanı',marketingSpend?'Pazarlama '+c.marketing+'/100 seviyesine ayarlandı; kampanya '+money(marketingSpend)+'.':'Pazarlama bütçesi korunarak '+c.marketing+'/100 seviyesinde tutuldu.');
+ // 5) Sales agent: set a bounded price using demand, margin and rival positioning.
+ const reference=s.price;
+ const desired=reference*(m.demand>78?1.06:m.demand<45?.91:1);
+ const competitive=rivals.length?(.65*desired+.35*rivalPrice):desired;
+ const floor=s.cost*1.28;
+ const ceiling=reference*1.8;
+ const nextPrice=Math.max(floor,Math.min(ceiling,competitive));
+ c.price=Math.round(c.price*.35+nextPrice*.65);
+ log(c.name,'Satış ajanı','Fiyat '+money(c.price)+' olarak ayarlandı; '+rivals.length+' rakip ve pazar talebi dikkate alındı.');
+ // Resolve the virtual market after all five agents have acted.
+ const priceFactor=Math.max(.22,1-Math.abs(c.price-reference)/Math.max(reference,1)*.62);
+ const qualityFactor=.5+c.quality/115;
+ const marketingFactor=.55+c.marketing/120;
+ const conversion=(m.demand/75)*priceFactor*qualityFactor*marketingFactor*(1-rivalPressure/100);
+ const buyers=Math.max(0,Math.round((2+Math.random()*5)*conversion));
+ const unitCost=s.cost*(1+(Math.random()*.12));
+ const revenue=buyers*c.price;
+ const variable=buyers*unitCost;
+ const overhead=Math.round(145+c.marketing*1.8);
+ const operatingCost=Math.round(variable+overhead);
+ c.cash+=revenue-operatingCost;c.revenue+=revenue;c.costs+=operatingCost;c.customers+=buyers;
+ state.customers+=buyers;
+ if(revenue>0){tx(c.name,'gelir',revenue,buyers+' sanal müşteri / '+c.product);tx(c.name,'gider',operatingCost,'Üretim ve günlük operasyon');}
+ else tx(c.name,'gider',overhead,'Günlük sabit operasyon');
+ const net=revenue-operatingCost-productSpend-marketingSpend;
+ log(c.name,'Pazar sonucu',buyers+' sanal müşteri; '+money(revenue)+' sanal gelir; gün neti '+money(net)+'. Başlangıç nakdi '+money(cashStart)+'.');
+ c.lastDecision='5 ajanlı günlük kurul tamamlandı: '+strategy;
+ c.daysAlive++;
+ if(c.cash< -s.cost*4){c.status='bankrupt';state.closed++;log(c.name,'Sistem','Şirketin sanal nakdi tükendi; iflas ederek simülasyondan çıktı.');}
 }
 function pick(a){return a[Math.floor(Math.random()*a.length)]}
 function createCompany(){let name=$('newName').value.trim();let sector=$('newSector').value;let capital=Number($('newCapital').value);if(!name||capital<1000){alert('Şirket adı ve en az 1.000 sanal TL sermaye gir.');return}if(state.companies.some(c=>c.name.toLowerCase()===name.toLowerCase())){alert('Bu isimde bir şirket var.');return}let c=makeCo(name,sector,capital,state.companies.length);c.model=$('newModel').value;c.product=name+' '+sectors[sector].name+' ürünü';state.companies.push(c);log(name,'Kurucu ajan','Şirket kuruldu. '+money(capital)+' sanal sermaye ile '+sectors[sector].name+' pazarına girdi.');$('newName').value='';save();render();selectCompany(c.id)}
@@ -53,7 +111,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.query
 function render(){let active=state.companies.filter(c=>c.status==='active');$('day').textContent=state.day;$('companyCount').textContent=active.length;$('cash').textContent=money(active.reduce((s,c)=>s+c.cash,0));$('sales').textContent=money(state.totalRevenue);$('customers').textContent=state.customers;$('closed').textContent=state.closed;$('totalRevenue').textContent=money(state.totalRevenue);$('totalCosts').textContent=money(state.totalCosts);$('netWorth').textContent=money(state.totalRevenue-state.totalCosts);$('event').textContent=state.event;$('demand').textContent=Math.round(Object.values(state.market).reduce((s,m)=>s+m.demand,0)/5)+'/100';$('competition').textContent=Math.round(Object.values(state.market).reduce((s,m)=>s+m.competition,0)/5)+'/100';$('risk').textContent=active.length?Math.round(active.filter(c=>c.cash<1500).length/active.length*100)+'%':'100%';
 $('overviewCompanies').innerHTML=active.map(c=>'<div class="item"><div class="company"><div class="logo">'+esc(c.name[0])+'</div><div class="meta"><strong>'+esc(c.name)+'</strong><small>'+sectors[c.sector].name+' · '+esc(c.strategy)+'</small></div></div><b>'+money(c.cash)+'</b></div>').join('')||'<div class="empty">Aktif şirket bulunmuyor.</div>';
 $('companyList').innerHTML=state.companies.map(c=>'<div class="item"><div class="company"><div class="logo">'+esc(c.name[0])+'</div><div class="meta"><strong>'+esc(c.name)+' <span class="pill">'+(c.status==='active'?'Aktif':'İflas')+'</span></strong><small>'+sectors[c.sector].name+' · '+c.customers+' müşteri · '+money(c.revenue)+' satış</small></div></div><div class="actions"><b>'+money(c.cash)+'</b><button onclick="selectCompany(\''+c.id+'\')">İncele</button></div></div>').join('');
-$('agentInfo').innerHTML='<div class="list">'+['CEO / Strateji','Ürün ajanı','Pazarlama ajanı','Satış ajanı','Finans ajanı'].map((x,i)=>'<div class="item"><div><b>'+x+'</b><small>'+['Pazar konumlandırması ve sermaye tahsisi','Ürün kalitesi ve yenilik','Talep yaratma ve büyüme','Fiyatlandırma ve müşteri kazanımı','Nakit akışı ve risk yönetimi'][i]+'</small></div><span class="pill">Otonom</span></div>').join('')+'</div>';
+$('agentInfo').innerHTML='<div class="list">'+['CEO / Strateji','Ürün ajanı','Pazarlama ajanı','Satış ajanı','Finans ajanı'].map((x,i)=>'<div class="item"><div><b>'+x+'</b><small>'+['Pazar konumlandırması ve sermaye tahsisi','Ürün kalitesi ve yenilik','Talep yaratma ve büyüme','Fiyatlandırma ve müşteri kazanımı','Nakit akışı ve risk yönetimi'][i]+'</small></div><span class="pill">Günlük politika</span></div>').join('')+'</div>';
 let c=state.companies.find(x=>x.id===selected);$('selectedCompany').innerHTML=c?'<div class="company"><div class="logo">'+esc(c.name[0])+'</div><div class="meta"><strong>'+esc(c.name)+'</strong><small>'+sectors[c.sector].name+' · '+c.status+'</small></div></div><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><small>Nakit</small><h3>'+money(c.cash)+'</h3></div><div><small>Satış</small><h3>'+money(c.revenue)+'</h3></div><div><small>Kalite</small><h3>'+c.quality+'/100</h3></div><div><small>Pazarlama</small><h3>'+c.marketing+'/100</h3></div><div><small>Fiyat</small><h3>'+money(c.price)+'</h3></div><div><small>Müşteri</small><h3>'+c.customers+'</h3></div></div><p class="muted">Strateji: '+esc(c.strategy)+'</p><p class="muted">Son karar: '+esc(c.lastDecision)+'</p><button class="primary" onclick="requestAiDecision()" '+(aiConfigured&&c.status==='active'?'':'disabled')+'>'+(aiConfigured?'Tek AI kararı al':'Tek AI kararı · model bekleniyor')+'</button><button onclick="requestAgentRound()" '+(aiConfigured&&c.status==='active'?'':'disabled')+'>5 ajanlı AI toplantısı</button><h3>Ajanlar</h3>'+c.agents.map(a=>'<div class="item"><span>'+a.role+'</span><small>'+a.goal+'</small></div>').join(''):'<div class="empty">Bir şirket seç.</div>';
 Object.keys(sectors).forEach(k=>{let id={software:'mSoftware',media:'mMedia',commerce:'mCommerce',services:'mServices'}[k];if(id)$(id).textContent=Math.round(state.market[k].demand)+'/100'});
 $('marketRows').innerHTML=Object.keys(sectors).map(k=>'<div class="item"><div class="item-main"><b>'+sectors[k].name+'</b><small>Talep '+Math.round(state.market[k].demand)+' / Rekabet '+Math.round(state.market[k].competition)+'</small><div class="bar"><i style="width:'+state.market[k].demand+'%"></i></div></div><span class="pill">Referans fiyat '+money(sectors[k].price)+'</span></div>').join('');
