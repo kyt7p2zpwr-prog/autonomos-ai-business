@@ -1,0 +1,125 @@
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function handleRealOperations({ req, res, url, pool, send, body }) {
+  if (req.method === "GET" && url.pathname === "/api/real/agents") {
+    const businessId = url.searchParams.get("businessId") || "";
+    if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+    const result = await pool.query(
+      "SELECT id, business_id, role, status, policy, created_at FROM agents WHERE business_id = $1 ORDER BY created_at ASC",
+      [businessId]
+    );
+    return send(res, 200, { ok: true, agents: result.rows });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/real/customers") {
+    const workspaceId = url.searchParams.get("workspaceId") || "";
+    if (!uuidPattern.test(workspaceId)) return send(res, 400, { error: "Geçerli workspaceId gerekli." });
+    const result = await pool.query(
+      "SELECT id, workspace_id, email, display_name, consent_status, created_at FROM customers WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 200",
+      [workspaceId]
+    );
+    return send(res, 200, { ok: true, customers: result.rows });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/real/customers") {
+    const input = await body(req);
+    const workspaceId = String(input.workspaceId || "");
+    const displayName = typeof input.displayName === "string" ? input.displayName.trim().slice(0, 120) : null;
+    const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : null;
+    if (!uuidPattern.test(workspaceId)) return send(res, 400, { error: "Geçerli workspaceId gerekli." });
+    if (email && (email.length > 254 || !emailPattern.test(email))) return send(res, 400, { error: "Geçerli e-posta adresi gerekli." });
+    if (!displayName && !email) return send(res, 400, { error: "Müşteri adı veya e-posta adresi gerekli." });
+    if (input.consent !== true) return send(res, 400, { error: "Müşteri bilgilerini kaydetmek için açık rıza onayı gerekli." });
+    const result = await pool.query(
+      "INSERT INTO customers (workspace_id, email, display_name, consent_status) VALUES ($1, $2, $3, 'granted') RETURNING id, workspace_id, email, display_name, consent_status, created_at",
+      [workspaceId, email, displayName]
+    );
+    return send(res, 201, { ok: true, customer: result.rows[0] });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/real/orders") {
+    const businessId = url.searchParams.get("businessId") || "";
+    if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+    const result = await pool.query(
+      `SELECT o.id, o.business_id, o.customer_id, o.product_id, p.name AS product_name,
+              c.display_name AS customer_name, o.quantity, o.total_minor, o.currency,
+              o.status, o.provider_order_id, o.created_at
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       LEFT JOIN customers c ON c.id = o.customer_id
+       WHERE o.business_id = $1
+       ORDER BY o.created_at DESC LIMIT 200`,
+      [businessId]
+    );
+    return send(res, 200, { ok: true, orders: result.rows });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/real/orders") {
+    const input = await body(req);
+    const businessId = String(input.businessId || "");
+    const productId = String(input.productId || "");
+    const customerId = input.customerId ? String(input.customerId) : null;
+    const quantity = Number(input.quantity);
+    if (!uuidPattern.test(businessId) || !uuidPattern.test(productId)) return send(res, 400, { error: "Geçerli businessId ve productId gerekli." });
+    if (customerId && !uuidPattern.test(customerId)) return send(res, 400, { error: "Geçersiz customerId." });
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20) return send(res, 400, { error: "Adet 1-20 arasında tam sayı olmalı." });
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const productResult = await client.query(
+        `SELECT p.id, p.business_id, p.price_minor, p.currency, p.status, b.workspace_id
+         FROM products p JOIN businesses b ON b.id = p.business_id
+         WHERE p.id = $1 AND p.business_id = $2 FOR SHARE`,
+        [productId, businessId]
+      );
+      const product = productResult.rows[0];
+      if (!product) {
+        await client.query("ROLLBACK");
+        return send(res, 404, { error: "Ürün bu işletmeye ait değil veya bulunamadı." });
+      }
+      if (product.status !== "published") {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Yalnızca yayımlanmış ürünler için sipariş oluşturulabilir." });
+      }
+      if (!Number.isSafeInteger(Number(product.price_minor)) || Number(product.price_minor) <= 0) {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Ürün fiyatı geçerli değil." });
+      }
+      if (customerId) {
+        const customerResult = await client.query(
+          "SELECT id FROM customers WHERE id = $1 AND workspace_id = $2 AND consent_status = 'granted'",
+          [customerId, product.workspace_id]
+        );
+        if (!customerResult.rows[0]) {
+          await client.query("ROLLBACK");
+          return send(res, 404, { error: "Müşteri bulunamadı veya müşteri verisi için geçerli rıza yok." });
+        }
+      }
+      const totalMinor = Number(product.price_minor) * quantity;
+      if (!Number.isSafeInteger(totalMinor)) {
+        await client.query("ROLLBACK");
+        return send(res, 400, { error: "Sipariş toplamı güvenli sayı sınırını aşıyor." });
+      }
+      const orderResult = await client.query(
+        "INSERT INTO orders (business_id, customer_id, product_id, quantity, total_minor, currency) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, business_id, customer_id, product_id, quantity, total_minor, currency, status, created_at",
+        [businessId, customerId, productId, quantity, totalMinor, product.currency]
+      );
+      const order = orderResult.rows[0];
+      await client.query(
+        "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1, $2, 'user', 'order.created', $3::jsonb)",
+        [product.workspace_id, businessId, JSON.stringify({ orderId: order.id, productId, quantity, totalMinor, currency: product.currency, paymentStatus: "unpaid" })]
+      );
+      await client.query("COMMIT");
+      return send(res, 201, { ok: true, order, payment: { status: "not_started", message: "Bu sipariş kaydıdır; ödeme alınmamıştır." } });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  return false;
+}
