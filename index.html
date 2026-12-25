@@ -25,6 +25,8 @@
 <div class="card"><h2>Gerçek işletmeler</h2><div id="realBusinessList" class="list"><div class="empty">Veritabanı bekleniyor.</div></div></div>
 <div class="card"><h2>Araştırma fırsatları</h2><div id="realOpportunityList" class="list"><div class="empty">Henüz kayıt yok.</div></div></div>
 <div class="card"><h2>Ürün taslakları</h2><div id="realProductList" class="list"><div class="empty">Henüz kayıt yok.</div></div></div>
+<div class="card"><h2>Ajan rolleri · henüz otonom değiller</h2><div id="realAgentList" class="list"><div class="empty">İşletme seç.</div></div></div>
+<div class="card"><h2>Sipariş kayıtları · ödeme alınmadı</h2><div id="realOrderList" class="list"><div class="empty">Henüz sipariş kaydı yok.</div></div></div>
 <div class="card"><h2>Gerçeklik sınırı</h2><div class="notice">Gerçek gelir yalnızca doğrulanmış ödeme sağlayıcısı olayı, sipariş mutabakatı ve teslimat kaydıyla raporlanacak. Bu ekranda henüz ödeme, müşteri edinimi, şirket tescili veya yayımlama yapılmaz.</div></div>
 </div></div>
 </section>
@@ -187,7 +189,7 @@ async function requestAiDecision(){
  }catch(e){alert(e.message||'AI kararı alınamadı.');}
  finally{render();}
 }
-let realWorkspaces=[],realBusinesses=[],realOpportunities=[],realProducts=[],selectedRealBusiness='';
+let realWorkspaces=[],realBusinesses=[],realOpportunities=[],realProducts=[],realAgents=[],realOrders=[],selectedRealBusiness='';
 async function realRequest(path,method='GET',payload){
  const session=await fetch('/api/session',{method:'GET',credentials:'same-origin',cache:'no-store'});
  if(!session.ok)throw new Error('Güvenli oturum açılamadı ('+session.status+').');
@@ -209,6 +211,8 @@ function renderRealData(){
  $('realBusinessList').innerHTML=realBusinesses.map(b=>'<div class="item"><div class="item-main"><b>'+esc(b.name)+'</b><small>'+esc(b.status)+' · '+esc(b.legal_status)+'</small></div><span class="pill">6 ajan kaydı</span></div>').join('')||'<div class="empty">Henüz gerçek işletme kaydı yok.</div>';
  $('realOpportunityList').innerHTML=realOpportunities.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.title)+'</b><small>'+esc(o.target_customer)+' · '+esc(o.status)+' · '+(Array.isArray(o.evidence)?o.evidence.length:0)+' kaynak</small></div></div>').join('')||'<div class="empty">Seçili işletmede araştırma fırsatı yok.</div>';
  $('realProductList').innerHTML=realProducts.map(p=>'<div class="item"><div class="item-main"><b>'+esc(p.name)+'</b><small>'+esc(p.status)+' · taslak</small></div><b>'+realMoney(p.price_minor)+'</b></div>').join('')||'<div class="empty">Seçili işletmede ürün taslağı yok.</div>';
+ $('realAgentList').innerHTML=realAgents.map(a=>'<div class="item"><div class="item-main"><b>'+esc(a.role)+'</b><small>'+esc(a.status)+' · rol kaydı; henüz çalışan AI ajanı değil</small></div></div>').join('')||'<div class="empty">Seçili işletmede ajan rolü yok.</div>';
+ $('realOrderList').innerHTML=realOrders.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.product_name)+' × '+o.quantity+'</b><small>'+esc(o.status)+' · '+esc(o.created_at)+'</small></div><b>'+realMoney(o.total_minor)+'</b></div>').join('')||'<div class="empty">Henüz sipariş kaydı yok. Siparişler yalnızca yayımlanmış ürünlerden oluşturulabilir.</div>';
 }
 async function loadRealData(){
  const statusEl=$('realStatus');
@@ -221,11 +225,13 @@ async function loadRealData(){
   const b=await realRequest('/api/real/businesses');realBusinesses=b.businesses||[];
   if(!realBusinesses.some(x=>x.id===selectedRealBusiness))selectedRealBusiness=realBusinesses[0]?.id||'';
   if(selectedRealBusiness){
-   const [o,p]=await Promise.all([
+   const [o,p,a,orders]=await Promise.all([
     realRequest('/api/real/opportunities?businessId='+encodeURIComponent(selectedRealBusiness)),
-    realRequest('/api/real/products?businessId='+encodeURIComponent(selectedRealBusiness))
-   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];
-  }else{realOpportunities=[];realProducts=[];}
+    realRequest('/api/real/products?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/agents?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/orders?businessId='+encodeURIComponent(selectedRealBusiness))
+   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];
+  }else{realOpportunities=[];realProducts=[];realAgents=[];realOrders=[];}
   renderRealData();
  }catch(e){setRealControlsEnabled(false);statusEl.textContent='Gerçek işletme API hatası: '+e.message;}
 }
