@@ -50,10 +50,10 @@ All `/api/real/*` endpoints except the status endpoint require the signed browse
 - `GET|POST /api/real/opportunities`: list or create research opportunities. Creation requires source URLs and observation timestamps. New records remain in `research`, not validated.
 - `GET|POST /api/real/products`: list or create product drafts. A draft is not published or purchasable.
 - `GET /api/real/agents?businessId=...`: list the six seeded agent-role records for one business.
-- `GET|POST /api/real/customers`: list or create customer records. Creating a customer requires explicit consent; do not store contact details without it.
+- `GET|POST /api/real/customers`: list or create customer records. Creation requires an explicit consent flag plus recorded consent source, purpose, timestamp (server-generated), and privacy-notice version. This records an auditable assertion; it does not independently prove who clicked or that a legally sufficient notice was shown.
 - `GET|POST /api/real/orders`: list orders or create a pending order for a published product. The server calculates the total from the database price; clients cannot set the amount. Order creation does not charge the customer and returns `payment.status: not_started`.
 
-Money is stored as integer minor units (kuruş). Product and opportunity IDs are checked against their business association. An order remains pending/unpaid until a payment provider confirms it. No checkout URL, payment capture, fulfilment, or revenue posting is implemented by these endpoints. Customer records require an explicit consent flag and are scoped to the business workspace.
+Money is stored as integer minor units (kuruş). Product and opportunity IDs are checked against their business association. An order remains pending/unpaid until a payment provider confirms it. No checkout URL, payment capture, fulfilment, or revenue posting is implemented by these endpoints. Customer records require an explicit consent flag and auditable metadata (source, purpose, server timestamp, notice version) and are scoped to the business workspace. The API metadata is not, by itself, proof of legally valid consent.
 
 ## Existing AI endpoints
 
