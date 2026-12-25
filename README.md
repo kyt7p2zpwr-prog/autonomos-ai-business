@@ -1,40 +1,71 @@
-# JARVIS! AI Business Simulator
+# JARVIS! AI Business
 
-A local-first multi-company economic simulation. The current browser simulator uses a deterministic decision engine and virtual money only.
+JARVIS! is being converted from a virtual business simulator into a real-world autonomous business operating platform. The legacy browser simulator still exists and uses virtual money only. It must never be represented as real trading activity.
 
-## Real AI agent gateway (v0.2)
+## Current real-business backend foundation
 
-This repository now includes a small Node.js gateway for OpenAI-compatible model APIs. It is intentionally separate from the browser so provider credentials are never placed in frontend code or localStorage.
+- Node.js HTTP gateway; provider credentials stay server-side.
+- Portable PostgreSQL schema in `db/schema.sql`.
+- Optional PostgreSQL connection pool in `db/client.js`.
+- Explicit schema migration command: `npm run db:migrate`.
+- Authenticated workspace and business creation APIs.
+- Each new business receives six initial agent-role records.
+- Evidence-backed opportunity records require HTTPS source URLs and observation timestamps.
+- Product records are drafts; no checkout, payment, customer acquisition or fulfilment is implied.
+- The API never counts a sale or revenue without a verified payment-provider event and reconciliation.
 
-### Required server environment
+## Environment variables
 
-- `AI_BASE_URL`: OpenAI-compatible API base URL (defaults to `https://api.openai.com/v1`).
-- `AI_API_KEY`: provider API key, stored only as a server secret.
-- `AI_MODEL`: model identifier supported by the provider.
-- `SIM_ACCESS_TOKEN`: private access token required by the agent decision endpoint.
-- `PORT`: optional; hosting platform usually supplies it.
+Required for the private owner APIs:
+- `SIM_ACCESS_TOKEN`: private access token. Never commit it.
 
-### Endpoints
+Optional database:
+- `DATABASE_URL`: standard PostgreSQL connection string. Use a provider connection string with TLS enabled (for Neon, use the pooled connection string with `sslmode=require`).
 
-- `GET /api/health`: reports whether the gateway and model configuration are present. Never returns secrets.
-- `POST /api/agent/decide`: requires `Authorization: Bearer <SIM_ACCESS_TOKEN>`; accepts one of five agent roles plus company/market context. Returns a schema-validated JSON decision.
+Optional model provider (not needed for database functions):
+- `AI_BASE_URL`: OpenAI-compatible API base URL (default `https://api.openai.com/v1`).
+- `AI_API_KEY`: provider key, server-side only.
+- `AI_MODEL`: model identifier (default `gpt-4o-mini`).
+- `PORT`: hosting platform supplied port.
 
-### Run locally
+No AI calls occur until a provider key is explicitly configured. Paid model use, advertising, purchases, external messages and legal commitments remain approval-gated.
+
+## Database setup
+
+1. Create a PostgreSQL database with a provider account.
+2. Set `DATABASE_URL` in the hosting provider's secret/environment settings. Never put it in GitHub or frontend code.
+3. Deploy the Node service with `npm install` and `npm start`.
+4. On startup, the service applies the additive schema under a PostgreSQL advisory lock. The schema uses `CREATE TABLE/INDEX IF NOT EXISTS`; no data is dropped.
+5. Verify `GET /api/real/status` reports `databaseConfigured: true` and `databaseConnected: true`.
+
+For a trusted terminal, the same idempotent migration can also be run manually with `npm run db:migrate`.
+
+## Real-business API
+
+All `/api/real/*` endpoints except the status endpoint require the signed browser session or private bearer token. The session is short-lived and same-origin protected.
+
+- `GET /api/real/status`: database configuration and connectivity only; never returns credentials.
+- `GET|POST /api/real/workspaces`: list or create owner workspaces.
+- `GET|POST /api/real/businesses`: list or create businesses; creation also seeds the six agent-role records and an audit event.
+- `GET|POST /api/real/opportunities`: list or create research opportunities. Creation requires source URLs and observation timestamps. New records remain in `research`, not validated.
+- `GET|POST /api/real/products`: list or create product drafts. A draft is not published or purchasable.
+
+Money is stored as integer minor units (kuruş). Product and opportunity IDs are checked against their business association. External actions, payment acceptance, customer messaging and legal actions are not implemented by these endpoints.
+
+## Existing AI endpoints
+
+- `GET /api/health`: gateway health and AI-key presence (no secrets).
+- `POST /api/agent/decide` and `POST /api/agent/round`: legacy simulator decision endpoints. Their decisions apply to virtual simulation only.
+
+## Local development
 
 ```sh
+npm install
 npm start
 ```
 
-### Security and cost controls
+For a local database, set `DATABASE_URL` then run `npm run db:migrate`.
 
-- No API key is shipped to the browser.
-- Agent endpoint requires a separate access token.
-- Request body is capped at 48 KB.
-- Per-IP rate limit: 20 requests/minute (in-memory; use a shared limiter before multi-instance production).
-- Provider calls time out after 25 seconds.
-- No real-world messaging, purchases, payments, or company registrations are performed.
-- The gateway makes no model calls until all provider environment variables are configured. A model provider may charge for usage; do not configure a paid provider without an explicit budget approval.
+## Truthful release criteria
 
-### Current limitation
-
-The existing Render service is a static site. This gateway is a Node service and must be deployed as a separate web service (or moved to a suitable backend host) before the UI can call it. The live static app remains on its previous deployment until that separate backend and frontend integration are verified.
+The platform is not a live operating business until it demonstrates a source-backed opportunity, a published purchasable product, a real customer order, a signed and verified payment event, fulfilment, reconciled fees/refunds/expenses/net proceeds, and a complete audit trail. Until then, describe records as research, draft, prototype or pending—not sales, cash or profit.
