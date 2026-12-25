@@ -35,13 +35,10 @@ No AI calls occur until a provider key is explicitly configured. Paid model use,
 1. Create a PostgreSQL database with a provider account.
 2. Set `DATABASE_URL` in the hosting provider's secret/environment settings. Never put it in GitHub or frontend code.
 3. Deploy the Node service with `npm install` and `npm start`.
-4. Run the one-time additive schema migration from a trusted terminal:
-   ```sh
-   npm run db:migrate
-   ```
+4. On startup, the service applies the additive schema under a PostgreSQL advisory lock. The schema uses `CREATE TABLE/INDEX IF NOT EXISTS`; no data is dropped.
 5. Verify `GET /api/real/status` reports `databaseConfigured: true` and `databaseConnected: true`.
 
-The migration is explicit and is not run automatically on every web-service startup. It uses a PostgreSQL advisory lock and the schema uses `CREATE TABLE/INDEX IF NOT EXISTS`.
+For a trusted terminal, the same idempotent migration can also be run manually with `npm run db:migrate`.
 
 ## Real-business API
 
