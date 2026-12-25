@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { pool, dbConfigured } from "./db/client.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -79,6 +80,127 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
       return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), model: apiKey ? modelName : null });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/status") {
+      if (!dbConfigured || !pool) return send(res, 200, { ok: true, databaseConfigured: false, databaseConnected: false, mode: "not_configured" });
+      try {
+        await pool.query("SELECT 1");
+        return send(res, 200, { ok: true, databaseConfigured: true, databaseConnected: true, mode: "postgresql" });
+      } catch {
+        return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "unavailable" });
+      }
+    }
+    if (url.pathname.startsWith("/api/real/") && url.pathname !== "/api/real/status") {
+      if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
+      if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });
+      if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
+      if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/workspaces") {
+      const result = await pool.query("SELECT id, name, base_currency, created_at FROM workspaces ORDER BY created_at DESC");
+      return send(res, 200, { ok: true, workspaces: result.rows });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/workspaces") {
+      const input = await body(req);
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      if (name.length < 2 || name.length > 80) return send(res, 400, { error: "Çalışma alanı adı 2-80 karakter olmalı." });
+      const result = await pool.query(
+        "INSERT INTO workspaces (name) VALUES ($1) RETURNING id, name, base_currency, created_at",
+        [name]
+      );
+      return send(res, 201, { ok: true, workspace: result.rows[0] });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/businesses") {
+      const result = await pool.query(
+        "SELECT id, workspace_id, name, legal_status, status, description, created_at, updated_at FROM businesses ORDER BY created_at DESC"
+      );
+      return send(res, 200, { ok: true, businesses: result.rows });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/businesses") {
+      const input = await body(req);
+      const workspaceId = String(input.workspaceId || "");
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const description = typeof input.description === "string" ? input.description.trim().slice(0, 2000) : "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return send(res, 400, { error: "Geçerli workspaceId gerekli." });
+      if (name.length < 2 || name.length > 100) return send(res, 400, { error: "Şirket adı 2-100 karakter olmalı." });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const created = await client.query(
+          "INSERT INTO businesses (workspace_id, name, description) VALUES ($1, $2, $3) RETURNING id, workspace_id, name, legal_status, status, description, created_at",
+          [workspaceId, name, description]
+        );
+        const business = created.rows[0];
+        const agentRoles = ["Founder / CEO", "Research", "Product", "Growth", "Sales", "Finance / Compliance"];
+        for (const role of agentRoles) {
+          await client.query("INSERT INTO agents (business_id, role) VALUES ($1, $2)", [business.id, role]);
+        }
+        await client.query(
+          "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1, $2, 'user', 'business.created', $3::jsonb)",
+          [workspaceId, business.id, JSON.stringify({ name })]
+        );
+        await client.query("COMMIT");
+        return send(res, 201, { ok: true, business, agentsCreated: agentRoles.length });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        if (error.code === "23503") return send(res, 404, { error: "Çalışma alanı bulunamadı." });
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/opportunities") {
+      const businessId = url.searchParams.get("businessId") || "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+      const result = await pool.query(
+        "SELECT id, business_id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor, status, created_at FROM opportunities WHERE business_id = $1 ORDER BY created_at DESC",
+        [businessId]
+      );
+      return send(res, 200, { ok: true, opportunities: result.rows });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/opportunities") {
+      const input = await body(req);
+      const businessId = String(input.businessId || "");
+      const title = typeof input.title === "string" ? input.title.trim() : "";
+      const problem = typeof input.problem === "string" ? input.problem.trim() : "";
+      const targetCustomer = typeof input.targetCustomer === "string" ? input.targetCustomer.trim() : "";
+      const evidence = Array.isArray(input.evidence) ? input.evidence : [];
+      const estimatedCostMinor = Number(input.estimatedCostMinor ?? 0);
+      const proposedPriceMinor = Number(input.proposedPriceMinor ?? 0);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+      if (!title || title.length > 160 || !problem || problem.length > 3000 || !targetCustomer || targetCustomer.length > 500) return send(res, 400, { error: "Fırsat başlığı, problem ve hedef müşteri alanları zorunlu." });
+      if (evidence.length < 1 || evidence.length > 20 || evidence.some(item => !item || typeof item.url !== "string" || !/^https:\/\//i.test(item.url) || typeof item.observedAt !== "string" || !Number.isFinite(Date.parse(item.observedAt)))) return send(res, 400, { error: "En az bir HTTPS kaynak URL'si ve geçerli gözlem tarihi içeren kanıt gerekli." });
+      if (!Number.isSafeInteger(estimatedCostMinor) || estimatedCostMinor < 0 || !Number.isSafeInteger(proposedPriceMinor) || proposedPriceMinor < 0) return send(res, 400, { error: "Maliyet ve fiyat kuruş cinsinden pozitif tam sayı olmalı." });
+      const result = await pool.query(
+        "INSERT INTO opportunities (business_id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7) RETURNING id, business_id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor, status, created_at",
+        [businessId, title, problem, targetCustomer, JSON.stringify(evidence), estimatedCostMinor, proposedPriceMinor]
+      );
+      return send(res, 201, { ok: true, opportunity: result.rows[0] });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/products") {
+      const businessId = url.searchParams.get("businessId") || "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+      const result = await pool.query(
+        "SELECT id, business_id, opportunity_id, name, description, price_minor, currency, status, public_url, created_at FROM products WHERE business_id = $1 ORDER BY created_at DESC",
+        [businessId]
+      );
+      return send(res, 200, { ok: true, products: result.rows });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/products") {
+      const input = await body(req);
+      const businessId = String(input.businessId || "");
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const description = typeof input.description === "string" ? input.description.trim().slice(0, 5000) : "";
+      const priceMinor = Number(input.priceMinor);
+      const opportunityId = input.opportunityId || null;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+      if (name.length < 2 || name.length > 160 || !Number.isSafeInteger(priceMinor) || priceMinor <= 0) return send(res, 400, { error: "Ürün adı ve kuruş cinsinden pozitif tam sayı fiyat gerekli." });
+      if (opportunityId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(opportunityId))) return send(res, 400, { error: "Geçersiz opportunityId." });
+      const result = await pool.query(
+        "INSERT INTO products (business_id, opportunity_id, name, description, price_minor) VALUES ($1, $2, $3, $4, $5) RETURNING id, business_id, opportunity_id, name, description, price_minor, currency, status, public_url, created_at",
+        [businessId, opportunityId, name, description, priceMinor]
+      );
+      return send(res, 201, { ok: true, product: result.rows[0] });
     }
     if (req.method === "POST" && url.pathname === "/api/agent/round") {
       if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
