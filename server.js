@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { pool, dbConfigured } from "./db/client.js";
+import { migrateDatabase } from "./db/migrate.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -12,6 +13,12 @@ const modelName = process.env.AI_MODEL || "gpt-4o-mini";
 const apiKey = process.env.AI_API_KEY || "";
 const accessToken = process.env.SIM_ACCESS_TOKEN || "";
 const hits = new Map();
+const databaseReady = dbConfigured
+  ? migrateDatabase().then(() => true).catch(error => {
+      console.error("Database schema initialization failed:", error.message);
+      return false;
+    })
+  : Promise.resolve(false);
 const maxBody = 48_000;
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
@@ -83,6 +90,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/real/status") {
       if (!dbConfigured || !pool) return send(res, 200, { ok: true, databaseConfigured: false, databaseConnected: false, mode: "not_configured" });
+      if (!await databaseReady) return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "migration_failed" });
       try {
         await pool.query("SELECT 1");
         return send(res, 200, { ok: true, databaseConfigured: true, databaseConnected: true, mode: "postgresql" });
@@ -94,6 +102,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
+      if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
     }
     if (req.method === "GET" && url.pathname === "/api/real/workspaces") {
