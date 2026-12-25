@@ -66,3 +66,17 @@ test("creates a pending unpaid order using the server-side product price", async
   const insert = h.calls.find(c => c.sql.includes("INSERT INTO orders"));
   assert.equal(insert.params[4], 5000);
 });
+
+test("requires consent evidence fields, not only a boolean flag", async () => {
+  const h = harness();
+  await handleRealOperations({
+    req: { method: "POST" }, res: {}, url: new URL("https://jarvis.test/api/real/customers"),
+    pool: h.pool, send: h.send, body: async () => ({
+      workspaceId: "123e4567-e89b-42d3-a456-426614174000",
+      email: "person@example.com", consent: true
+    })
+  });
+  assert.equal(h.sent[0].status, 400);
+  assert.match(h.sent[0].data.error, /rıza kaynağı/);
+  assert.equal(h.calls.length, 0);
+});
