@@ -101,6 +101,20 @@ const server = http.createServer(async (req, res) => {
         return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "unavailable" });
       }
     }
+    if (req.method === "GET" && /^\/store\/[0-9a-f-]{36}$/i.test(url.pathname)) {
+      const productId = url.pathname.slice("/store/".length);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productId)) return send(res, 404, { error: "Ürün bulunamadı." });
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
+      const result = await pool.query(
+        `SELECT p.id, p.name, p.description, p.price_minor, p.currency, p.created_at,
+                b.name AS business_name
+         FROM products p JOIN businesses b ON b.id = p.business_id
+         WHERE p.id = $1 AND p.status = 'published'`,
+        [productId]
+      );
+      if (!result.rows[0]) return send(res, 404, { error: "Ürün bulunamadı veya yayımdan kaldırıldı." });
+      return send(res, 200, { ok: true, product: result.rows[0], checkout: { available: false, message: "Ödeme altyapısı henüz etkin değil; bu sayfa henüz ödeme alamaz." } });
+    }
     if (url.pathname.startsWith("/api/real/") && url.pathname !== "/api/real/status") {
       if (req.headers.cookie && (req.headers.origin ? !sameOrigin(req) : req.method !== "GET")) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });
