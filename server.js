@@ -101,7 +101,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname.startsWith("/api/real/") && url.pathname !== "/api/real/status") {
-      if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
+      if (req.headers.cookie && (req.headers.origin ? !sameOrigin(req) : req.method !== "GET")) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
