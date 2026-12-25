@@ -62,7 +62,7 @@ Money is stored as integer minor units (kuruş). Product and opportunity IDs are
 ```sh
 npm install
 npm start
-``
+```
 
 For a local database, set `DATABASE_URL` then run `npm run db:migrate`.
 
