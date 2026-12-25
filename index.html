@@ -197,6 +197,7 @@ async function realRequest(path,method='GET',payload){
  if(!response.ok)throw new Error(data.error||'İşlem tamamlanamadı ('+response.status+').');
  return data;
 }
+function setRealControlsEnabled(enabled){document.querySelectorAll('#real input,#real textarea,#real select,#real button').forEach(el=>{if(el.getAttribute('onclick')!=='loadRealData()')el.disabled=!enabled;});}
 function realMoney(minor){return '₺'+(Number(minor||0)/100).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function renderRealData(){
  const ws=$('realWorkspaceSelect'),bs=$('realBusinessSelect');
@@ -213,7 +214,8 @@ async function loadRealData(){
  const statusEl=$('realStatus');
  try{
   const sr=await fetch('/api/real/status',{cache:'no-store'});const status=await sr.json();
-  if(!status.databaseConnected){statusEl.textContent=status.mode==='not_configured'?'Kalıcı veritabanı bağlı değil. Neon PostgreSQL oluşturulup Render üzerinde DATABASE_URL tanımlandığında gerçek işletme kayıtları açılacak.':'Veritabanı yapılandırılmış ancak bağlantı/şema hazırlığı başarısız. Render logları kontrol edilmeli.';return;}
+  if(!status.databaseConnected){setRealControlsEnabled(false);statusEl.textContent=status.mode==='not_configured'?'Kalıcı veritabanı bağlı değil. Neon PostgreSQL oluşturulup Render üzerinde DATABASE_URL tanımlandığında gerçek işletme kayıtları açılacak.':'Veritabanı yapılandırılmış ancak bağlantı/şema hazırlığı başarısız. Render logları kontrol edilmeli.';return;}
+  setRealControlsEnabled(true);
   statusEl.textContent='PostgreSQL bağlı ve şema hazır. Bu bölüm gerçek veritabanına kayıt yapar; henüz satış veya ödeme işlemi yapmaz.';
   const w=await realRequest('/api/real/workspaces');realWorkspaces=w.workspaces||[];
   const b=await realRequest('/api/real/businesses');realBusinesses=b.businesses||[];
@@ -225,7 +227,7 @@ async function loadRealData(){
    ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];
   }else{realOpportunities=[];realProducts=[];}
   renderRealData();
- }catch(e){statusEl.textContent='Gerçek işletme API hatası: '+e.message;}
+ }catch(e){setRealControlsEnabled(false);statusEl.textContent='Gerçek işletme API hatası: '+e.message;}
 }
 async function createRealWorkspace(){
  try{const name=$('realWorkspaceName').value.trim();await realRequest('/api/real/workspaces','POST',{name});$('realWorkspaceName').value='';await loadRealData();}
