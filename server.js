@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { pool, dbConfigured } from "./db/client.js";
 import { migrateDatabase } from "./db/migrate.js";
+import { handleRealOperations } from "./routes/real-operations.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -213,6 +214,10 @@ const server = http.createServer(async (req, res) => {
       );
       if (!result.rows[0]) return send(res, 404, { error: "Fırsat kaydı bu işletmeye ait değil veya bulunamadı." });
       return send(res, 201, { ok: true, product: result.rows[0] });
+    }
+    if (url.pathname.startsWith("/api/real/")) {
+      const handled = await handleRealOperations({ req, res, url, pool, send, body });
+      if (handled !== false) return;
     }
     if (req.method === "POST" && url.pathname === "/api/agent/round") {
       if (req.headers.cookie && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
