@@ -30,10 +30,18 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
     if (!uuidPattern.test(workspaceId)) return send(res, 400, { error: "Geçerli workspaceId gerekli." });
     if (email && (email.length > 254 || !emailPattern.test(email))) return send(res, 400, { error: "Geçerli e-posta adresi gerekli." });
     if (!displayName && !email) return send(res, 400, { error: "Müşteri adı veya e-posta adresi gerekli." });
-    if (input.consent !== true) return send(res, 400, { error: "Müşteri bilgilerini kaydetmek için açık rıza onayı gerekli." });
+    const consentSource = typeof input.consentSource === "string" ? input.consentSource.trim().slice(0, 120) : "";
+    const consentPurpose = typeof input.consentPurpose === "string" ? input.consentPurpose.trim().slice(0, 500) : "";
+    const noticeVersion = typeof input.privacyNoticeVersion === "string" ? input.privacyNoticeVersion.trim().slice(0, 40) : "";
+    if (input.consent !== true || !consentSource || !consentPurpose || !noticeVersion) {
+      return send(res, 400, { error: "Açık rıza, rıza kaynağı, belirli işleme amacı ve gizlilik bildirimi sürümü zorunlu." });
+    }
     const result = await pool.query(
-      "INSERT INTO customers (workspace_id, email, display_name, consent_status) VALUES ($1, $2, $3, 'granted') RETURNING id, workspace_id, email, display_name, consent_status, created_at",
-      [workspaceId, email, displayName]
+      `INSERT INTO customers
+       (workspace_id, email, display_name, consent_status, consent_at, consent_source, consent_purpose, privacy_notice_version)
+       VALUES ($1, $2, $3, 'granted', now(), $4, $5, $6)
+       RETURNING id, workspace_id, email, display_name, consent_status, consent_at, consent_source, consent_purpose, privacy_notice_version, created_at`,
+      [workspaceId, email, displayName, consentSource, consentPurpose, noticeVersion]
     );
     return send(res, 201, { ok: true, customer: result.rows[0] });
   }
