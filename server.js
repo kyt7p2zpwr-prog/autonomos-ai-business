@@ -197,9 +197,10 @@ const server = http.createServer(async (req, res) => {
       if (name.length < 2 || name.length > 160 || !Number.isSafeInteger(priceMinor) || priceMinor <= 0) return send(res, 400, { error: "Ürün adı ve kuruş cinsinden pozitif tam sayı fiyat gerekli." });
       if (opportunityId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(opportunityId))) return send(res, 400, { error: "Geçersiz opportunityId." });
       const result = await pool.query(
-        "INSERT INTO products (business_id, opportunity_id, name, description, price_minor) VALUES ($1, $2, $3, $4, $5) RETURNING id, business_id, opportunity_id, name, description, price_minor, currency, status, public_url, created_at",
+        "INSERT INTO products (business_id, opportunity_id, name, description, price_minor) SELECT $1, $2, $3, $4, $5 WHERE $2::uuid IS NULL OR EXISTS (SELECT 1 FROM opportunities WHERE id = $2 AND business_id = $1) RETURNING id, business_id, opportunity_id, name, description, price_minor, currency, status, public_url, created_at",
         [businessId, opportunityId, name, description, priceMinor]
       );
+      if (!result.rows[0]) return send(res, 404, { error: "Fırsat kaydı bu işletmeye ait değil veya bulunamadı." });
       return send(res, 201, { ok: true, product: result.rows[0] });
     }
     if (req.method === "POST" && url.pathname === "/api/agent/round") {
@@ -269,8 +270,15 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
     }
     return send(res, 404, { error: "Bulunamadı." });
   } catch (error) {
-    const status = error?.name === "TimeoutError" ? 504 : 400;
-    return send(res, status, { error: status === 504 ? "AI sağlayıcısı zaman aşımına uğradı." : (error.message || "İstek işlenemedi.") });
+    const status = error?.name === "TimeoutError" ? 504
+      : error instanceof SyntaxError ? 400
+      : error?.message === "İstek boyutu sınırı aşıldı." ? 413
+      : 500;
+    const message = status === 504 ? "AI sağlayıcısı zaman aşımına uğradı."
+      : status === 400 || status === 413 ? error.message
+      : "Sunucu isteği işlerken beklenmeyen bir hata oluştu.";
+    if (status === 500) console.error("Request failed:", error.message);
+    return send(res, status, { error: message });
   }
 });
 server.listen(port, "0.0.0.0", () => console.log(`JARVIS agent gateway listening on ${port}`));
