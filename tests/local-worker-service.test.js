@@ -11,7 +11,7 @@ test("claims one queued job under a short lease", async () => {
   const client = {
     async query(sql, params) {
       calls.push({ sql, params });
-      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK" || sql.includes("UPDATE ai_worker_jobs SET status = 'queued'")) return { rows: [] };
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK" || sql.includes("UPDATE ai_worker_jobs SET status = 'queued'") || sql.includes("UPDATE ai_worker_jobs SET status = 'failed'")) return { rows: [] };
       if (sql.includes("SELECT id, business_id, agent_id, job_type")) return { rows: [{ id: jobId, business_id: businessId, agent_id: null, job_type: "business_proposal", payload: { messages: [] }, attempts: 0 }] };
       if (sql.includes("UPDATE ai_worker_jobs") && sql.includes("RETURNING id")) return { rows: [{ id: jobId, business_id: businessId, agent_id: null, job_type: "business_proposal", payload: { messages: [] }, attempts: 1, lease_expires_at: "later" }] };
       throw new Error("Unexpected query");
