@@ -40,7 +40,7 @@ export async function claimLocalAiJob({ pool, workerId }) {
            lease_expires_at = now() + interval '90 seconds',
            attempts = attempts + 1, updated_at = now()
        WHERE id = $1
-       RETURNING id, job_type, payload, attempts, lease_expires_at`,
+       RETURNING id, business_id, agent_id, job_type, payload, attempts, lease_expires_at`,
       [job.id, leaseToken, workerId],
     );
     await client.query("COMMIT");
@@ -98,4 +98,15 @@ export async function getLocalAiJob({ pool, jobId, businessId }) {
   );
   if (!result.rows[0]) return { status: 404, body: { error: "AI görevi bulunamadı." } };
   return { status: 200, body: { ok: true, job: result.rows[0] } };
+}
+
+export async function verifyLocalAiLease({ pool, jobId, leaseToken }) {
+  if (!uuidPattern.test(String(jobId || "")) || !uuidPattern.test(String(leaseToken || ""))) return false;
+  const result = await pool.query(
+    `SELECT id FROM ai_worker_jobs
+     WHERE id = $1 AND lease_token = $2 AND status = 'leased'
+       AND lease_expires_at > now()`,
+    [jobId, leaseToken],
+  );
+  return Boolean(result.rows[0]);
 }
