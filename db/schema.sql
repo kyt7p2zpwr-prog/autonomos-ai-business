@@ -86,3 +86,26 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_source TEXT;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_purpose TEXT;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS privacy_notice_version TEXT;
+
+
+-- Durable queue for the outbound-only local Ollama worker.
+CREATE TABLE IF NOT EXISTS ai_worker_jobs (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ agent_id UUID REFERENCES agents(id) ON DELETE SET NULL,
+ job_type TEXT NOT NULL CHECK (job_type IN ('business_proposal')),
+ payload JSONB NOT NULL,
+ result JSONB,
+ status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','leased','completed','failed')),
+ attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+ lease_token UUID,
+ lease_owner TEXT,
+ lease_expires_at TIMESTAMPTZ,
+ last_error TEXT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_queue
+ ON ai_worker_jobs(status, created_at) WHERE status IN ('queued','leased');
+CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_business
+ ON ai_worker_jobs(business_id, created_at DESC);
