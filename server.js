@@ -16,7 +16,8 @@ const port = Number(process.env.PORT || 3000);
 const modelBase = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
 const modelName = process.env.AI_MODEL || "gpt-4o-mini";
 const apiKey = process.env.AI_API_KEY || "";
-const accessToken = process.env.SIM_ACCESS_TOKEN || "";\nconst aiWorkerToken = process.env.AI_WORKER_TOKEN || "";
+const accessToken = process.env.SIM_ACCESS_TOKEN || "";
+const aiWorkerToken = process.env.AI_WORKER_TOKEN || "";
 const hits = new Map();
 const databaseReady = dbConfigured
   ? migrateDatabase().then(() => true).catch(error => {
