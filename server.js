@@ -148,7 +148,7 @@ const server = http.createServer(async (req, res) => {
       const result = await listRealAgentProposals({ pool, businessId, status });
       return send(res, result.status, result.body);
     }
-    const proposalDecisionMatch = url.pathname.match(/^\\/api\\/real\\/agent\\/proposals\\/([0-9a-f-]{36})\\/(approve|reject)$/i);
+    const proposalDecisionMatch = url.pathname.match(/^\/api\/real\/agent\/proposals\/([0-9a-f-]{36})\/(approve|reject)$/i);
     if (req.method === "POST" && proposalDecisionMatch) {
       const input = await body(req);
       const result = await decideRealAgentProposal({
