@@ -141,6 +141,7 @@ const server = http.createServer(async (req, res) => {
         const leaseToken = String(input.leaseToken || "");
         const content = input.result?.content;
         const model = input.result?.model || "local-ollama";
+        if (!await verifyLocalAiLease({ pool, jobId, leaseToken })) return send(res, 409, { error: "Worker lease is invalid or expired." });
         const result = await createRealAgentProposal({
           pool,
           businessId,
