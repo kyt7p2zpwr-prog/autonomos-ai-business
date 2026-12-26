@@ -227,13 +227,13 @@ async function loadRealData(){
   const b=await realRequest('/api/real/businesses');realBusinesses=b.businesses||[];
   if(!realBusinesses.some(x=>x.id===selectedRealBusiness))selectedRealBusiness=realBusinesses[0]?.id||'';
   if(selectedRealBusiness){
-   const [o,p,a,orders]=await Promise.all([
+   const [o,p,a,orders,proposals]=await Promise.all([
     realRequest('/api/real/opportunities?businessId='+encodeURIComponent(selectedRealBusiness)),
     realRequest('/api/real/products?businessId='+encodeURIComponent(selectedRealBusiness)),
     realRequest('/api/real/agents?businessId='+encodeURIComponent(selectedRealBusiness)),
     realRequest('/api/real/orders?businessId='+encodeURIComponent(selectedRealBusiness)),
     realRequest('/api/real/agent/proposals?businessId='+encodeURIComponent(selectedRealBusiness))
-   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];realProposals=arguments[4].proposals||[];
+   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];realProposals=proposals.proposals||[];
   }else{realOpportunities=[];realProducts=[];realAgents=[];realOrders=[];realProposals=[];}
   renderRealData();
  }catch(e){setRealControlsEnabled(false);statusEl.textContent='Gerçek işletme API hatası: '+e.message;}
