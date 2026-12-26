@@ -4,9 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { pool, dbConfigured } from "./db/client.js";
+import { safeEqual, createSessionCookie, validSession } from "./auth/session.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
+import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -40,25 +42,6 @@ async function body(req) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new SyntaxError("JSON nesnesi gerekli.");
   return parsed;
 }
-function safeEqual(a, b) {
-  const left = Buffer.from(String(a));
-  const right = Buffer.from(String(b));
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-function signSession(exp) {
-  return createHmac("sha256", accessToken).update(String(exp)).digest("hex");
-}
-function validSession(req) {
-  if (!accessToken) return false;
-  const cookies = Object.fromEntries((req.headers.cookie || "").split(";").map(v => v.trim()).filter(Boolean).map(v => {
-    const i = v.indexOf("=");
-    return i < 0 ? [v, ""] : [v.slice(0, i), decodeURIComponent(v.slice(i + 1))];
-  }));
-  const [expText, signature] = (cookies.jarvis_session || "").split(".");
-  const exp = Number(expText);
-  if (!Number.isSafeInteger(exp) || exp <= Math.floor(Date.now() / 1000) || !signature) return false;
-  return safeEqual(signature, signSession(exp));
-}
 function authorized(req) {
   if (!accessToken) return false;
   const bearer = req.headers.authorization || "";
@@ -84,9 +67,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/session") {
       if (!accessToken) return send(res, 503, { error: "Oturum servisi yapılandırılmadı." });
       if (req.headers.origin && !sameOrigin(req)) return send(res, 403, { error: "İzin verilmeyen kaynak." });
-      const exp = Math.floor(Date.now() / 1000) + 900;
-      const cookie = `jarvis_session=${exp}.${signSession(exp)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=900`;
-      res.writeHead(204, { "set-cookie": cookie, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      if (!validSession(req.headers.cookie, accessToken)) return send(res, 401, { error: "Yönetici oturumu gerekli." });
+      res.writeHead(204, { "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      return res.end();
+    }
+    if (req.method === "POST" && url.pathname === "/api/session") {
+      if (!accessToken) return send(res, 503, { error: "Oturum servisi yapılandırılmadı." });
+      if (!sameOrigin(req)) return send(res, 403, { error: "Yalnızca aynı kaynaktan yönetici girişi yapılabilir." });
+      const input = await body(req);
+      if (!safeEqual(input.accessToken, accessToken)) return send(res, 401, { error: "Yönetici erişim anahtarı geçersiz." });
+      res.writeHead(204, { "set-cookie": createSessionCookie(accessToken), "cache-control": "no-store", "x-content-type-options": "nosniff" });
       return res.end();
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
@@ -140,6 +130,23 @@ const server = http.createServer(async (req, res) => {
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
+      const businessId = url.searchParams.get("businessId") || "";
+      const status = url.searchParams.get("status") || "pending";
+      const result = await listRealAgentProposals({ pool, businessId, status });
+      return send(res, result.status, result.body);
+    }
+    const proposalDecisionMatch = url.pathname.match(/^\/api\/real\/agent\/proposals\/([0-9a-f-]{36})\/(approve|reject)$/i);
+    if (req.method === "POST" && proposalDecisionMatch) {
+      const input = await body(req);
+      const result = await decideRealAgentProposal({
+        pool,
+        proposalId: proposalDecisionMatch[1],
+        decision: proposalDecisionMatch[2] === "approve" ? "approved" : "rejected",
+        reason: input.reason || "",
+      });
+      return send(res, result.status, result.body);
     }
     if (req.method === "POST" && url.pathname === "/api/real/agent/proposals") {
       const input = await body(req);
