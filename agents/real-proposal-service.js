@@ -24,7 +24,7 @@ function validateProposal(value) {
   };
 }
 
-export async function createRealAgentProposal({ pool, businessId, brief, env = process.env, inference = requestChatCompletion, idempotencyKey = randomUUID() }) {
+export async function createRealAgentProposal({ pool, businessId, brief, env = process.env, inference = requestChatCompletion, idempotencyKey = null }) {
   if (!uuidPattern.test(String(businessId || ""))) {
     return { status: 400, body: { error: "Geçerli businessId gerekli." } };
   }
@@ -88,6 +88,24 @@ export async function createRealAgentProposal({ pool, businessId, brief, env = p
   const proposal = validateProposal(raw);
   if (!proposal) return { status: 502, body: { error: "AI önerisi doğrulama şemasından geçemedi." } };
 
+  if (idempotencyKey) {
+    const existing = await pool.query(
+      "SELECT id, business_id, agent_id, action_type, payload, risk_level, status, created_at FROM action_approvals WHERE idempotency_key = $1",
+      [idempotencyKey],
+    );
+    if (existing.rows[0]) {
+      return {
+        status: 201,
+        body: {
+          ok: true,
+          proposal: existing.rows[0],
+          execution: { performed: false, requiresAdministratorApproval: true },
+          model: modelResult.model,
+        },
+      };
+    }
+  }
+
   const result = await pool.query(
     `INSERT INTO action_approvals
        (business_id, agent_id, action_type, payload, risk_level, status, idempotency_key)
@@ -106,7 +124,7 @@ export async function createRealAgentProposal({ pool, businessId, brief, env = p
         executionAllowed: false,
       }),
       proposal.riskLevel,
-      idempotencyKey,
+      idempotencyKey || randomUUID(),
     ],
   );
 
