@@ -15,7 +15,7 @@ const port = Number(process.env.PORT || 3000);
 const modelBase = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
 const modelName = process.env.AI_MODEL || "gpt-4o-mini";
 const apiKey = process.env.AI_API_KEY || "";
-const accessToken = process.env.SIM_ACCESS_TOKEN || "";
+const accessToken = process.env.SIM_ACCESS_TOKEN || "";\nconst aiWorkerToken = process.env.AI_WORKER_TOKEN || "";
 const hits = new Map();
 const databaseReady = dbConfigured
   ? migrateDatabase().then(() => true).catch(error => {
@@ -80,7 +80,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
-      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), model: apiKey ? modelName : null });
+      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), localWorkerConfigured: Boolean(aiWorkerToken), model: apiKey ? modelName : null });
     }
     if (req.method === "GET" && url.pathname === "/api/real/status") {
       if (!dbConfigured || !pool) return send(res, 200, { ok: true, databaseConfigured: false, databaseConnected: false, mode: "not_configured" });
@@ -123,6 +123,50 @@ const server = http.createServer(async (req, res) => {
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#101116;color:#f5f1e8;font:16px system-ui,sans-serif}.card{width:min(100%,680px);padding:32px;border:1px solid #37343a;border-radius:18px;background:#191a21}.brand{color:#d9b979;letter-spacing:.14em;font-weight:800}h1{font-size:clamp(25px,5vw,38px);margin:28px 0 8px}.business{color:#b7ad9b}.description{line-height:1.7;white-space:pre-wrap;margin:24px 0}.price{font-size:30px;color:#e4c98e;font-weight:800}.notice{margin-top:24px;padding:14px;border-left:3px solid #d9b979;background:#25232a;color:#ddd4c4;line-height:1.5;font-size:14px}
 </style></head><body><main class="card"><div class="brand">JARVIS! · ÜRÜN</div><h1>${escapeHtml(product.name)}</h1><div class="business">${escapeHtml(product.business_name)}</div><p class="description">${escapeHtml(product.description)}</p><div class="price">${escapeHtml(price)}</div><div class="notice">Bu ürün sayfası yayındadır. Güvenli ödeme altyapısı henüz bağlanmadığı için şu anda satın alma veya ödeme alınması mümkün değildir.</div></main></body></html>`);
+    }
+    if (url.pathname.startsWith("/api/worker/")) {
+      const bearer = req.headers.authorization || "";
+      if (!aiWorkerToken || !safeEqual(bearer, `Bearer ${aiWorkerToken}`)) return send(res, 401, { error: "Local AI worker authentication failed." });
+      if (req.method !== "POST") return send(res, 405, { error: "Method not allowed." });
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Database is not ready." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Worker rate limit reached." });
+      const input = await body(req);
+      if (url.pathname === "/api/worker/next") {
+        const result = await claimLocalAiJob({ pool, workerId: input.workerId });
+        return send(res, result.status, result.body);
+      }
+      if (url.pathname === "/api/worker/complete") {
+        const businessId = String(input.businessId || "");
+        const jobId = String(input.jobId || "");
+        const leaseToken = String(input.leaseToken || "");
+        const content = input.result?.content;
+        const model = input.result?.model || "local-ollama";
+        const result = await createRealAgentProposal({
+          pool,
+          businessId,
+          brief: "Generate the proposal from the queued, server-authored task context.",
+          env: { ...process.env, AI_WORKER_TOKEN: "" },
+          idempotencyKey: jobId,
+          inference: async () => ({ model, content }),
+        });
+        if (result.status !== 201) {
+          await failLocalAiJob({ pool, jobId, leaseToken, error: result.body?.error || "proposal_validation_failed" });
+          return send(res, result.status, result.body);
+        }
+        const completed = await completeLocalAiJob({ pool, jobId, leaseToken, result: { content, model } });
+        if (completed.status !== 200) return send(res, completed.status, completed.body);
+        return send(res, 200, {
+          ok: true,
+          job: completed.body,
+          proposal: result.body.proposal,
+          execution: { performed: false, requiresAdministratorApproval: true },
+        });
+      }
+      if (url.pathname === "/api/worker/fail") {
+        const result = await failLocalAiJob({ pool, jobId: input.jobId, leaseToken: input.leaseToken, error: input.error });
+        return send(res, result.status, result.body);
+      }
+      return send(res, 404, { error: "Worker endpoint not found." });
     }
     if (url.pathname.startsWith("/api/real/") && url.pathname !== "/api/real/status") {
       if (req.headers.cookie && (req.headers.origin ? !sameOrigin(req) : req.method !== "GET")) return send(res, 403, { error: "İzin verilmeyen kaynak." });
