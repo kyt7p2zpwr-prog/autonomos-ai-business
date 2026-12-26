@@ -15,6 +15,7 @@
 <section id="ledger" class="view"><div class="grid"><div class="card"><div class="label">Toplam gelir</div><div id="totalRevenue" class="metric green">₺0</div></div><div class="card"><div class="label">Toplam gider</div><div id="totalCosts" class="metric red">₺0</div></div><div class="card"><div class="label">Net ekonomik sonuç</div><div id="netWorth" class="metric">₺0</div></div><div class="card"><div class="label">Kapanan şirket</div><div id="closed" class="metric">0</div></div></div><div class="card"><h2>Son işlemler</h2><div id="transactions" class="list"></div></div></section>
 <section id="journal" class="view"><div class="card"><h2>Otonom karar günlüğü</h2><p class="muted">Her ajan kararını ve sonucunu kaydeder. Simülasyon adımlarında yeni kayıtlar oluşur.</p><div id="allLogs" class="log"></div></div></section>
 <section id="real" class="view">
+<div class="card"><h2>Yönetici girişi</h2><p class="muted">Gerçek işletme kayıtları ve AI önerilerini yönetmek için Render ortamındaki SIM_ACCESS_TOKEN gerekir. Anahtar yalnızca giriş isteğinde gönderilir; tarayıcıda saklanmaz.</p><label>Yönetici erişim anahtarı</label><input id="adminAccessKey" type="password" autocomplete="current-password" placeholder="SIM_ACCESS_TOKEN"><button id="adminLoginBtn" class="primary" onclick="startAdminSession()">Güvenli oturum aç</button><span id="adminSessionStatus" class="muted"></span></div>
 <div class="card"><h2>Gerçek işletme altyapısı</h2><div id="realStatus" class="notice">Veritabanı bağlantısı kontrol ediliyor…</div><div class="actions" style="margin-top:10px"><button onclick="loadRealData()">Durumu yenile</button></div></div>
 <div class="layout"><div>
 <div class="card"><h2>Çalışma alanı</h2><label>Yeni çalışma alanı adı</label><input id="realWorkspaceName" placeholder="JARVIS İşletmeleri"><button class="primary" onclick="createRealWorkspace()">Çalışma alanı oluştur</button><label style="display:block;margin-top:12px">Mevcut çalışma alanı</label><select id="realWorkspaceSelect"></select></div>
@@ -200,7 +201,7 @@ async function realRequest(path,method='GET',payload){
  if(!response.ok)throw new Error(data.error||'İşlem tamamlanamadı ('+response.status+').');
  return data;
 }
-function setRealControlsEnabled(enabled){document.querySelectorAll('#real input,#real textarea,#real select,#real button').forEach(el=>{if(el.getAttribute('onclick')!=='loadRealData()')el.disabled=!enabled;});}
+function setRealControlsEnabled(enabled){document.querySelectorAll('#real input,#real textarea,#real select,#real button').forEach(el=>{if(!['adminAccessKey','adminLoginBtn'].includes(el.id)&&el.getAttribute('onclick')!=='loadRealData()')el.disabled=!enabled;});}
 function realMoney(minor){return '₺'+(Number(minor||0)/100).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function renderRealData(){
  const ws=$('realWorkspaceSelect'),bs=$('realBusinessSelect');
@@ -215,6 +216,19 @@ function renderRealData(){
  $('realAgentList').innerHTML=realAgents.map(a=>'<div class="item"><div class="item-main"><b>'+esc(a.role)+'</b><small>'+esc(a.status)+' · rol kaydı; henüz çalışan AI ajanı değil</small></div></div>').join('')||'<div class="empty">Seçili işletmede ajan rolü yok.</div>';
  $('realProposalList').innerHTML=realProposals.map(p=>{const v=p.payload||{};const title=v.title||p.action_type;const rationale=v.rationale||'Açıklama bulunmuyor.';const cost=realMoney(v.estimatedCostMinor||0);const actions=p.status==='pending'?'<div class="actions"><button class="primary" onclick="reviewRealProposal(\''+esc(p.id)+'\',\'approve\')">Onayla</button><button class="danger" onclick="reviewRealProposal(\''+esc(p.id)+'\',\'reject\')">Reddet</button></div>':'';return '<div class="item" style="align-items:flex-start"><div class="item-main"><b>'+esc(title)+'</b><small>'+esc(p.agent_role||'AI ajanı')+' · '+esc(p.action_type)+' · risk: '+esc(p.risk_level)+' · '+esc(p.status)+' · tahmini maliyet: '+cost+'</small><small>'+esc(rationale)+'</small>'+actions+'</div></div>';}).join('')||'<div class="empty">Bu işletme için bekleyen AI önerisi yok. Önce gerçek AI sağlayıcısını bağlayıp öneri üretmek gerekir.</div>';
  $('realOrderList').innerHTML=realOrders.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.product_name)+' × '+o.quantity+'</b><small>'+esc(o.status)+' · '+esc(o.created_at)+'</small></div><b>'+realMoney(o.total_minor)+'</b></div>').join('')||'<div class="empty">Henüz sipariş kaydı yok. Siparişler yalnızca yayımlanmış ürünlerden oluşturulabilir.</div>';
+}
+async function startAdminSession(){
+ const token=$('adminAccessKey').value;
+ if(!token){alert('Yönetici erişim anahtarını gir.');return;}
+ const button=$('adminLoginBtn');button.disabled=true;$('adminSessionStatus').textContent='Oturum doğrulanıyor…';
+ try{
+  const response=await fetch('/api/session',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({accessToken:token})});
+  let data={};try{data=await response.json()}catch{}
+  if(!response.ok)throw new Error(data.error||'Giriş reddedildi ('+response.status+').');
+  $('adminAccessKey').value='';$('adminSessionStatus').textContent='Yönetici oturumu açıldı. Güvenli oturum 15 dakika geçerlidir.';
+  setRealControlsEnabled(true);await loadRealData();
+ }catch(error){$('adminSessionStatus').textContent='Giriş başarısız.';alert(error.message||'Yönetici oturumu açılamadı.');}
+ finally{button.disabled=false;}
 }
 async function loadRealData(){
  const statusEl=$('realStatus');
@@ -236,7 +250,7 @@ async function loadRealData(){
    ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];realProposals=proposals.proposals||[];
   }else{realOpportunities=[];realProducts=[];realAgents=[];realOrders=[];realProposals=[];}
   renderRealData();
- }catch(e){setRealControlsEnabled(false);statusEl.textContent='Gerçek işletme API hatası: '+e.message;}
+ }catch(e){setRealControlsEnabled(false);statusEl.textContent=e.message.includes('401')?'PostgreSQL bağlı. Gerçek işletme verileri için önce yönetici erişim anahtarıyla oturum aç.':'Gerçek işletme API hatası: '+e.message;}
 }
 async function reviewRealProposal(proposalId, decision){
  const proposal=realProposals.find(item=>item.id===proposalId);
