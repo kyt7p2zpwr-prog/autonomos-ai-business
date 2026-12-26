@@ -45,7 +45,7 @@ test("rejects stale or mismatched lease tokens", async () => {
   const pool = { async query() { return { rows: [] }; } };
   const result = await completeLocalAiJob({ pool, jobId, leaseToken, result: { content: "{}" } });
   assert.equal(result.status, 409);
-  assert.equal(await verifyLocalAiLease({ pool, jobId, leaseToken }), false);
+  assert.equal(await verifyLocalAiLease({ pool, jobId, leaseToken }), null);
 });
 
 test("requeues failed jobs until retry limit is reached", async () => {
