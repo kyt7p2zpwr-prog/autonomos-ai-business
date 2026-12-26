@@ -108,10 +108,10 @@ export async function getLocalAiJob({ pool, jobId, businessId }) {
 export async function verifyLocalAiLease({ pool, jobId, leaseToken }) {
   if (!uuidPattern.test(String(jobId || "")) || !uuidPattern.test(String(leaseToken || ""))) return false;
   const result = await pool.query(
-    `SELECT id FROM ai_worker_jobs
+    `SELECT id, business_id FROM ai_worker_jobs
      WHERE id = $1 AND lease_token = $2 AND status = 'leased'
        AND lease_expires_at > now()`,
     [jobId, leaseToken],
   );
-  return Boolean(result.rows[0]);
+  return result.rows[0] || null;
 }
