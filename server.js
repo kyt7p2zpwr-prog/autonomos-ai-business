@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { pool, dbConfigured } from "./db/client.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { handleRealOperations } from "./routes/real-operations.js";
+import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -139,6 +140,15 @@ const server = http.createServer(async (req, res) => {
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/agent/proposals") {
+      const input = await body(req);
+      const result = await createRealAgentProposal({
+        pool,
+        businessId: input.businessId,
+        brief: input.brief,
+      });
+      return send(res, result.status, result.body);
     }
     if (req.method === "GET" && url.pathname === "/api/real/workspaces") {
       const result = await pool.query("SELECT id, name, base_currency, created_at FROM workspaces ORDER BY created_at DESC");
