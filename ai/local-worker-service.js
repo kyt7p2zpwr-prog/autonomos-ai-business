@@ -21,12 +21,12 @@ export async function claimLocalAiJob({ pool, workerId }) {
     await client.query("BEGIN");
     await client.query(
       `UPDATE ai_worker_jobs SET status = 'queued', lease_token = NULL, lease_expires_at = NULL
-       WHERE status = 'leased' AND lease_expires_at < now() AND attempts < 3
+       WHERE status = 'leased' AND lease_expires_at < now() AND attempts < 3`,
     );
     await client.query(
       `UPDATE ai_worker_jobs SET status = 'failed', lease_token = NULL, lease_expires_at = NULL,
          last_error = COALESCE(last_error, 'lease_expired_retry_limit'), updated_at = now()
-       WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3``,
+       WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3`,
     );
     const found = await client.query(
       `SELECT id, business_id, agent_id, job_type, payload, attempts
