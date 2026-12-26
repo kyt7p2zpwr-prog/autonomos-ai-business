@@ -26,6 +26,7 @@
 <div class="card"><h2>Araştırma fırsatları</h2><div id="realOpportunityList" class="list"><div class="empty">Henüz kayıt yok.</div></div></div>
 <div class="card"><h2>Ürün taslakları</h2><div id="realProductList" class="list"><div class="empty">Henüz kayıt yok.</div></div></div>
 <div class="card"><h2>Ajan rolleri · henüz otonom değiller</h2><div id="realAgentList" class="list"><div class="empty">İşletme seç.</div></div></div>
+<div class="card"><h2>AI önerileri · yönetici incelemesi</h2><div class="notice">Onay veya ret yalnızca öneri kaydının durumunu ve denetim günlüğünü günceller. Bu işlem dış dünyada harcama, mesaj veya başka bir eylem başlatmaz.</div><div id="realProposalList" class="list" style="margin-top:10px"><div class="empty">İşletme seç.</div></div></div>
 <div class="card"><h2>Sipariş kayıtları · ödeme alınmadı</h2><div id="realOrderList" class="list"><div class="empty">Henüz sipariş kaydı yok.</div></div></div>
 <div class="card"><h2>Gerçeklik sınırı</h2><div class="notice">Gerçek gelir yalnızca doğrulanmış ödeme sağlayıcısı olayı, sipariş mutabakatı ve teslimat kaydıyla raporlanacak. Bu ekranda henüz ödeme, müşteri edinimi, şirket tescili veya yayımlama yapılmaz.</div></div>
 </div></div>
@@ -189,7 +190,7 @@ async function requestAiDecision(){
  }catch(e){alert(e.message||'AI kararı alınamadı.');}
  finally{render();}
 }
-let realWorkspaces=[],realBusinesses=[],realOpportunities=[],realProducts=[],realAgents=[],realOrders=[],selectedRealBusiness='';
+let realWorkspaces=[],realBusinesses=[],realOpportunities=[],realProducts=[],realAgents=[],realOrders=[],realProposals=[],selectedRealBusiness='';
 async function realRequest(path,method='GET',payload){
  const session=await fetch('/api/session',{method:'GET',credentials:'same-origin',cache:'no-store'});
  if(!session.ok)throw new Error('Güvenli oturum açılamadı ('+session.status+').');
@@ -212,6 +213,7 @@ function renderRealData(){
  $('realOpportunityList').innerHTML=realOpportunities.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.title)+'</b><small>'+esc(o.target_customer)+' · '+esc(o.status)+' · '+(Array.isArray(o.evidence)?o.evidence.length:0)+' kaynak</small></div></div>').join('')||'<div class="empty">Seçili işletmede araştırma fırsatı yok.</div>';
  $('realProductList').innerHTML=realProducts.map(p=>{const publicPath=typeof p.public_url==='string'&&/^\/store\/[0-9a-f-]{36}$/i.test(p.public_url)?p.public_url:'';const action=p.status==='published'&&publicPath?'<a href="'+esc(publicPath)+'" target="_blank" rel="noopener">Ürün sayfasını aç</a>':(['draft','ready'].includes(p.status)?'<button class="primary" onclick="publishRealProduct(\''+esc(p.id)+'\')">Yayımla</button>':'');return '<div class="item"><div class="item-main"><b>'+esc(p.name)+'</b><small>'+esc(p.status)+' · '+(p.status==='published'?'herkese açık sayfa': 'ürün kaydı')+'</small></div><div class="actions"><b>'+realMoney(p.price_minor)+'</b>'+action+'</div></div>';}).join('')||'<div class="empty">Seçili işletmede ürün taslağı yok.</div>';
  $('realAgentList').innerHTML=realAgents.map(a=>'<div class="item"><div class="item-main"><b>'+esc(a.role)+'</b><small>'+esc(a.status)+' · rol kaydı; henüz çalışan AI ajanı değil</small></div></div>').join('')||'<div class="empty">Seçili işletmede ajan rolü yok.</div>';
+ $('realProposalList').innerHTML=realProposals.map(p=>{const v=p.payload||{};const title=v.title||p.action_type;const rationale=v.rationale||'Açıklama bulunmuyor.';const cost=realMoney(v.estimatedCostMinor||0);const actions=p.status==='pending'?'<div class="actions"><button class="primary" onclick="reviewRealProposal(\''+esc(p.id)+'\',\'approve\')">Onayla</button><button class="danger" onclick="reviewRealProposal(\''+esc(p.id)+'\',\'reject\')">Reddet</button></div>':'';return '<div class="item" style="align-items:flex-start"><div class="item-main"><b>'+esc(title)+'</b><small>'+esc(p.agent_role||'AI ajanı')+' · '+esc(p.action_type)+' · risk: '+esc(p.risk_level)+' · '+esc(p.status)+' · tahmini maliyet: '+cost+'</small><small>'+esc(rationale)+'</small>'+actions+'</div></div>';}).join('')||'<div class="empty">Bu işletme için bekleyen AI önerisi yok. Önce gerçek AI sağlayıcısını bağlayıp öneri üretmek gerekir.</div>';
  $('realOrderList').innerHTML=realOrders.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.product_name)+' × '+o.quantity+'</b><small>'+esc(o.status)+' · '+esc(o.created_at)+'</small></div><b>'+realMoney(o.total_minor)+'</b></div>').join('')||'<div class="empty">Henüz sipariş kaydı yok. Siparişler yalnızca yayımlanmış ürünlerden oluşturulabilir.</div>';
 }
 async function loadRealData(){
@@ -229,11 +231,21 @@ async function loadRealData(){
     realRequest('/api/real/opportunities?businessId='+encodeURIComponent(selectedRealBusiness)),
     realRequest('/api/real/products?businessId='+encodeURIComponent(selectedRealBusiness)),
     realRequest('/api/real/agents?businessId='+encodeURIComponent(selectedRealBusiness)),
-    realRequest('/api/real/orders?businessId='+encodeURIComponent(selectedRealBusiness))
-   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];
-  }else{realOpportunities=[];realProducts=[];realAgents=[];realOrders=[];}
+    realRequest('/api/real/orders?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/agent/proposals?businessId='+encodeURIComponent(selectedRealBusiness))
+   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];realProposals=arguments[4].proposals||[];
+  }else{realOpportunities=[];realProducts=[];realAgents=[];realOrders=[];realProposals=[];}
   renderRealData();
  }catch(e){setRealControlsEnabled(false);statusEl.textContent='Gerçek işletme API hatası: '+e.message;}
+}
+async function reviewRealProposal(proposalId, decision){
+ const proposal=realProposals.find(item=>item.id===proposalId);
+ if(!proposal||proposal.status!=='pending')return;
+ const verb=decision==='approve'?'onaylamak':'reddetmek';
+ if(!confirm('Bu AI önerisini '+verb+' istiyor musun? Bu karar dış işlem başlatmaz; yalnızca kayıt ve denetim günlüğü güncellenir.'))return;
+ const reason=prompt('Karar notu (isteğe bağlı):','')||'';
+ try{await realRequest('/api/real/agent/proposals/'+encodeURIComponent(proposalId)+'/'+(decision==='approve'?'approve':'reject'),'POST',{reason});await loadRealData();alert('Karar kaydedildi. Dış dünyada herhangi bir işlem yapılmadı.');}
+ catch(error){alert(error.message||'Karar kaydedilemedi.');}
 }
 async function createRealWorkspace(){
  try{const name=$('realWorkspaceName').value.trim();await realRequest('/api/real/workspaces','POST',{name});$('realWorkspaceName').value='';await loadRealData();}
