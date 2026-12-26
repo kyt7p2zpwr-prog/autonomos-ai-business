@@ -7,6 +7,7 @@ import { pool, dbConfigured } from "./db/client.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
+import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -140,6 +141,23 @@ const server = http.createServer(async (req, res) => {
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
+      const businessId = url.searchParams.get("businessId") || "";
+      const status = url.searchParams.get("status") || "pending";
+      const result = await listRealAgentProposals({ pool, businessId, status });
+      return send(res, result.status, result.body);
+    }
+    const proposalDecisionMatch = url.pathname.match(/^\\/api\\/real\\/agent\\/proposals\\/([0-9a-f-]{36})\\/(approve|reject)$/i);
+    if (req.method === "POST" && proposalDecisionMatch) {
+      const input = await body(req);
+      const result = await decideRealAgentProposal({
+        pool,
+        proposalId: proposalDecisionMatch[1],
+        decision: proposalDecisionMatch[2] === "approve" ? "approved" : "rejected",
+        reason: input.reason || "",
+      });
+      return send(res, result.status, result.body);
     }
     if (req.method === "POST" && url.pathname === "/api/real/agent/proposals") {
       const input = await body(req);
