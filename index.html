@@ -159,7 +159,7 @@ async function requestAgentRound(){
   for(const d of data.decisions){
    const a=d.action;
    if(a.type==='price')c.price=Math.max(Math.round(sectors[c.sector].price*.5),Math.min(Math.round(sectors[c.sector].price*2),Math.round(a.value)));
-   else if(a.type==='marketing'){const units=Math.max(0,Math.min(100,Math.round(a.value)));c.marketingBudget=(c.marketingBudget||0)+units;}
+   else if(a.type==='marketing'){const units=Math.round(a.value);c.marketingBudget=(c.marketingBudget||0)+units;a.note+=' (Simülasyona eklenen sanal bütçe: '+units+' birim; gerçek harcama değildir.)';}
    else if(a.type==='product')c.quality=Math.max(30,Math.min(100,Math.round(a.value)));
    if(d.role==='CEO / Strateji')c.strategy=d.decision;
    log(c.name,d.role,d.decision+' — '+d.reasoning+' | Eylem: '+a.note+' | Risk: '+d.risk+' | KPI: '+(d.kpi||'belirtilmedi'));
@@ -183,7 +183,7 @@ async function requestAiDecision(){
   if(!response.ok)throw new Error(data.error||'AI kararı alınamadı.');
   const d=data.decision,action=d.action;
   if(action.type==='price')c.price=Math.max(Math.round(sectors[c.sector].price*.5),Math.min(Math.round(sectors[c.sector].price*2),Math.round(action.value)));
-  else if(action.type==='marketing'){const units=Math.max(0,Math.min(100,Math.round(action.value)));c.marketingBudget=(c.marketingBudget||0)+units;}
+  else if(action.type==='marketing'){const units=Math.round(action.value);c.marketingBudget=(c.marketingBudget||0)+units;action.note+=' (Simülasyona eklenen sanal bütçe: '+units+' birim; gerçek harcama değildir.)';}
   else if(action.type==='product')c.quality=Math.max(30,Math.min(100,Math.round(action.value)));
   c.strategy=d.decision;c.lastDecision=d.decision;
   log(c.name,'Jarvis AI',d.decision+' — '+d.reasoning+' | Eylem: '+action.note+' | Risk: '+d.risk);
