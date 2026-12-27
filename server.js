@@ -333,7 +333,20 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
         body: JSON.stringify({ model: modelName, temperature: 0.3, response_format: { type: "json_object" }, messages: [{ role: "system", content: roundPrompt }, { role: "user", content: context }] }),
         signal: AbortSignal.timeout(25_000)
       });
-      if (!response.ok) return send(res, 502, { error: "Model sağlayıcısından yanıt alınamadı.", providerStatus: response.status });
+      if (!response.ok) {
+        const providerStatus = response.status;
+        const providerMessage = providerStatus === 401 || providerStatus === 403
+          ? "Groq API anahtarı geçersiz veya yetkisiz."
+          : providerStatus === 404
+            ? "Model kimliği veya API adresi bulunamadı."
+            : providerStatus === 429
+              ? "Groq kullanım limiti veya kotası aşıldı."
+              : providerStatus >= 500
+                ? "Groq tarafında geçici sunucu hatası var."
+                : "Groq isteği reddetti; sağlayıcı durum kodunu kontrol edin.";
+        console.error("AI provider rejected request:", { status: providerStatus, model: modelName, base: modelBase });
+        return send(res, 502, { error: providerMessage, providerStatus });
+      }
       const result = await response.json();
       const content = result.choices?.[0]?.message?.content;
       if (typeof content !== "string") return send(res, 502, { error: "Model yanıtı boş veya geçersiz." });
@@ -365,7 +378,20 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
         body: JSON.stringify({ model: modelName, temperature: 0.35, response_format: { type: "json_object" }, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: context }] }),
         signal: AbortSignal.timeout(25_000)
       });
-      if (!response.ok) return send(res, 502, { error: "Model sağlayıcısından yanıt alınamadı.", providerStatus: response.status });
+      if (!response.ok) {
+        const providerStatus = response.status;
+        const providerMessage = providerStatus === 401 || providerStatus === 403
+          ? "Groq API anahtarı geçersiz veya yetkisiz."
+          : providerStatus === 404
+            ? "Model kimliği veya API adresi bulunamadı."
+            : providerStatus === 429
+              ? "Groq kullanım limiti veya kotası aşıldı."
+              : providerStatus >= 500
+                ? "Groq tarafında geçici sunucu hatası var."
+                : "Groq isteği reddetti; sağlayıcı durum kodunu kontrol edin.";
+        console.error("AI provider rejected request:", { status: providerStatus, model: modelName, base: modelBase });
+        return send(res, 502, { error: providerMessage, providerStatus });
+      }
       const result = await response.json();
       const content = result.choices?.[0]?.message?.content;
       if (typeof content !== "string") return send(res, 502, { error: "Model yanıtı boş veya geçersiz." });
