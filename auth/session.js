@@ -31,3 +31,10 @@ export function validSession(cookieHeader, accessToken, nowSeconds = Math.floor(
     return false;
   }
 }
+
+export function isAuthorizedRequest(req, accessToken) {
+  if (!accessToken) return false;
+  const authorization = req?.headers?.authorization || "";
+  return safeEqual(authorization, `Bearer ${accessToken}`)
+    || validSession(req?.headers?.cookie, accessToken);
+}
