@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { pool, dbConfigured } from "./db/client.js";
-import { safeEqual, createSessionCookie, validSession } from "./auth/session.js";
+import { safeEqual, createSessionCookie, validSession, isAuthorizedRequest } from "./auth/session.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
@@ -45,9 +45,7 @@ async function body(req) {
   return parsed;
 }
 function authorized(req) {
-  if (!accessToken) return false;
-  const bearer = req.headers.authorization || "";
-  return safeEqual(bearer, `Bearer ${accessToken}`) || validSession(req);
+  return isAuthorizedRequest(req, accessToken);
 }
 function sameOrigin(req) {
   const origin = req.headers.origin;
