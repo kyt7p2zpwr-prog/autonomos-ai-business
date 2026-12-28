@@ -90,7 +90,12 @@ while (true) {
     try {
       const messages = [
         { role: "system", content: `You are a cautious autonomous business agent. ${task.instructions} Use only supplied context. Return a concise, structured analysis with assumptions, evidence gaps, recommended next steps, risks, and measurable success criteria. Do not claim actions, customer contact, publication, payments, or revenue occurred. Never request secrets or bypass approval.` },
-        { role: "user", content: JSON.stringify({ taskType: task.task_type, title: task.title, business: task.input }) },
+        { role: "user", content: JSON.stringify({
+          taskType: task.task_type,
+          title: task.title,
+          business: task.input,
+          priorAgentFindings: task.prior_results || [],
+        }) },
       ];
       const content = await runInference(messages);
       await request(`${apiBase}/api/worker/autonomy/complete`, {
