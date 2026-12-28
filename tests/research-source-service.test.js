@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RESEARCH_FEEDS, parseResearchFeed, ingestPublicResearchFeeds, listResearchEvidence } from "../research/public-source-service.js";
+import { RESEARCH_FEEDS, WORLD_BANK_INDICATORS, parseResearchFeed, parseWorldBankIndicatorResponse, ingestPublicResearchSources, listResearchEvidence } from "../research/public-source-service.js";
 
 const feed = RESEARCH_FEEDS[0];
 const rss = `<?xml version="1.0"?>
@@ -36,6 +36,25 @@ test("parses Atom links and rejects an unapproved host", () => {
   assert.equal(items[0].excerpt, "Dataset revised");
 });
 
+test("parses World Bank macro indicators with country and period provenance", () => {
+  const indicator = WORLD_BANK_INDICATORS[0];
+  const sourceUrl = "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MKTP.CD?format=json&mrnev=1&per_page=300";
+  const items = parseWorldBankIndicatorResponse([{}, [
+    { countryiso3code: "USA", date: "2024", value: 29167000000000, country: { value: "United States" } },
+    { countryiso3code: "DEU", date: "2023", value: 4456080000000, country: { value: "Germany" } },
+    { countryiso3code: "BAD", date: "2024", value: null, country: { value: "Invalid" } },
+  ]], indicator, sourceUrl);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].sourceId, "worldbank_gdp");
+  assert.equal(items[0].publisher, "World Bank");
+  assert.equal(items[0].sourceUrl, sourceUrl);
+  assert.equal(items[0].metadata.countryCode, "USA");
+  assert.equal(items[0].metadata.observationYear, "2024");
+  assert.equal(items[0].metadata.value, 29167000000000);
+  assert.equal(items[0].publishedAt, null);
+  assert.match(items[0].contentHash, /^[a-f0-9]{64}$/);
+});
+
 test("rejects oversized or malformed feed input", () => {
   assert.throws(() => parseResearchFeed("x".repeat(1_000_001), feed), /invalid or too large/);
   assert.deepEqual(parseResearchFeed("<rss><channel></channel></rss>", feed), []);
@@ -56,27 +75,37 @@ test("ingests curated feeds idempotently and records an audit event", async () =
   const fetchCalls = [];
   const fetchImpl = async url => {
     fetchCalls.push(url);
+    if (url.includes("api.worldbank.org")) {
+      return {
+        ok: true,
+        headers: { get: () => "500" },
+        json: async () => [{}, [{
+          countryiso3code: "USA", date: "2024", value: 123,
+          country: { value: "United States" },
+        }]],
+      };
+    }
     const body = url.includes("ecb.europa.eu") ? rss : eurostatRss;
     return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
   };
   const fixedNow = () => new Date("2026-12-28T12:00:00.000Z");
-  const result = await ingestPublicResearchFeeds({
+  const result = await ingestPublicResearchSources({
     pool,
     businessId: "123e4567-e89b-42d3-a456-426614174000",
     fetchImpl,
     now: fixedNow,
   });
   assert.equal(result.status, 200);
-  assert.equal(result.body.insertedCount, 2);
-  assert.equal(fetchCalls.length, 2);
-  assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).length, 2);
+  assert.equal(result.body.insertedCount, 5);
+  assert.equal(fetchCalls.length, 5);
+  assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).length, 5);
   assert.equal(calls.some(call => call.sql.includes("research.feeds.ingested")), true);
 });
 
 test("does not fetch feeds for an unknown business", async () => {
   let fetchCount = 0;
   const pool = { async query() { return { rows: [] }; } };
-  const result = await ingestPublicResearchFeeds({
+  const result = await ingestPublicResearchSources({
     pool,
     businessId: "123e4567-e89b-42d3-a456-426614174000",
     fetchImpl: async () => { fetchCount += 1; throw new Error("should not run"); },

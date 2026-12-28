@@ -1,4 +1,4 @@
-import { ingestPublicResearchFeeds, listResearchEvidence } from "../research/public-source-service.js";
+import { ingestPublicResearchSources, listResearchEvidence } from "../research/public-source-service.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -15,7 +15,7 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
 
   if (req.method === "POST" && url.pathname === "/api/real/research/ingest") {
     const input = await body(req);
-    const result = await ingestPublicResearchFeeds({ pool, businessId: input.businessId });
+    const result = await ingestPublicResearchSources({ pool, businessId: input.businessId });
     return send(res, result.status, result.body);
   }
 

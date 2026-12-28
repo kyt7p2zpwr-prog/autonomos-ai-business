@@ -62,8 +62,14 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       client.query(
         `SELECT id, source_id, source_name, publisher, source_kind, title, source_url,
                 published_at, observed_at, excerpt
-         FROM research_evidence WHERE business_id = $1
-         ORDER BY observed_at DESC, created_at DESC LIMIT 30`,
+         FROM (
+           SELECT id, source_id, source_name, publisher, source_kind, title, source_url,
+                  published_at, observed_at, excerpt,
+                  ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY observed_at DESC, created_at DESC) AS source_rank
+           FROM research_evidence WHERE business_id = $1
+         ) evidence
+         WHERE source_rank <= 6
+         ORDER BY observed_at DESC, source_id ASC, created_at DESC LIMIT 30`,
         [businessId],
       ),
     ]);

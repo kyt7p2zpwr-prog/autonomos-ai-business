@@ -69,22 +69,25 @@ Money is stored as integer minor units (kuruş). Product and opportunity IDs are
 
 ## Public research evidence ingestion
 
-The first free-first research connector reads two curated official public feeds:
+The free-first research connector reads two curated official public feeds and three fixed World Bank indicators:
 - ECB press releases: `https://www.ecb.europa.eu/rss/press.html`
 - Eurostat statistical dataset updates: `https://ec.europa.eu/eurostat/api/dissemination/catalogue/rss/en/statistics-update.rss`
+- World Bank Indicators API: GDP (current US$), population, and internet use for countries with a latest non-empty observation.
 
-The connector does not accept arbitrary URLs. It uses a fixed HTTPS feed allowlist, rejects redirects, limits response size and request time, and only retains item links on approved ECB/European Commission hosts. It stores title, publisher, source URL, publication time when supplied, observation time, a short cleaned excerpt, source type, and a content hash. Duplicate items for the same business are ignored. Full feed/article bodies are not copied.
+The connector does not accept arbitrary URLs. It uses fixed HTTPS endpoints and indicator codes, rejects redirects, limits response size and request time, and validates feed item links against their publisher hosts. It stores title, publisher, source URL, publication time when supplied, observation time, a short cleaned excerpt, source type, and a content hash. World Bank records also retain country code, indicator code, observation year, unit, and numeric value. Duplicate items for the same business are ignored. Full feed/article bodies are not copied.
 
 Authenticated endpoints:
-- `POST /api/real/research/ingest` with `businessId`: fetches the curated feeds and stores new evidence.
+- `POST /api/real/research/ingest` with `businessId`: fetches the curated public sources and stores new evidence.
 - `GET /api/real/research/evidence?businessId=...`: lists evidence with provenance.
 
-The latest 30 evidence records are passed into the next autonomy cycle as source material. Agents must distinguish source facts from hypotheses and explicitly state when evidence is insufficient. Official publication or dataset-update notices are research leads, not proof of customer demand, willingness to pay, or revenue. The connector is manually triggered; no paid search API or always-on scheduler is enabled.
+The next autonomy cycle receives up to six recent records per source (maximum 30), preventing one high-volume indicator from crowding out the other publishers. Agents must distinguish source facts from hypotheses and explicitly state when evidence is insufficient. Official publication notices and macroeconomic indicators provide market context, not proof of customer demand, willingness to pay, or revenue. World Bank observations are period-based and may be older than the ingestion time. The connector is manually triggered; no paid search API or always-on scheduler is enabled.
 
 Source documentation:
 - Eurostat describes its statistical REST APIs as free programmatic access: https://ec.europa.eu/eurostat/en/web/user-guides/data-browser/api-data-access/api-introduction
 - Eurostat explains its RSS feeds: https://ec.europa.eu/eurostat/en/web/rss/
 - ECB lists its public RSS news feeds: https://www.ecb.europa.eu/home/html/rss.en.html
+- World Bank confirms that API keys are no longer necessary for Indicators API access: https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api
+- World Bank documents the JSON format and indicator query structure: https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures
 
 ## Autonomous agent orchestration (initial implementation)
 
