@@ -97,6 +97,8 @@ async function handleOrderStatus({ req, res, url, pool, send }) {
 export async function handlePublicStorefront({
   req, res, url, pool, send, paymentProviders, rateLimit, sameOrigin, env = process.env,
 }) {
+  const orderHandled = await handleOrderStatus({ req, res, url, pool, send });
+  if (orderHandled !== false) return orderHandled;
   const match = url.pathname.match(/^\/store\/([0-9a-f-]{36})(?:\/checkout)?$/i);
   if (!match) return false;
   const productId = match[1];
