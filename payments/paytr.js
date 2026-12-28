@@ -37,6 +37,8 @@ async function readForm(req) {
 
 function currencyCode(value) { return value === "TL" ? "TRY" : value; }
 
+export function isPaytrConfigured(env = process.env) { return config(env) !== null; }
+
 export async function handlePaytrPayments({ req, res, url, pool, send, body, env = process.env }) {
   if (req.method === "POST" && url.pathname === "/api/real/payments/paytr/checkout") {
     const settings = config(env);
