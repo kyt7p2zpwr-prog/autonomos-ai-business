@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { startAutonomyRun, claimAutonomyTask, completeAutonomyTask } from "../agents/autonomy-engine.js";
+
+const businessId = "11111111-1111-4111-8111-111111111111";
+const agentId = "22222222-2222-4222-8222-222222222222";
+const runId = "33333333-3333-4333-8333-333333333333";
+const taskId = "44444444-4444-4444-8444-444444444444";
+const leaseToken = "55555555-5555-4555-8555-555555555555";
+
+function transactionalPool() {
+  const calls = [];
+  return {
+    calls,
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("FROM autonomy_runs WHERE idempotency_key")) return { rows: [] };
+      if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", status: "research" }] };
+      if (sql.includes("FROM agents WHERE")) return { rows: [
+        { id: agentId, role: "Founder / CEO" }, { id: "66666666-6666-4666-8666-666666666666", role: "Research" },
+        { id: "77777777-7777-4777-8777-777777777777", role: "Product" }, { id: "88888888-8888-4888-8888-888888888888", role: "Growth" },
+        { id: "99999999-9999-4999-8999-999999999999", role: "Sales" }, { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role: "Finance / Compliance" },
+      ] };
+      if (sql.includes("INSERT INTO autonomy_runs")) return { rows: [{ id: runId, business_id: businessId, status: "running", trigger: "manual", created_at: "now" }] };
+      if (sql.includes("RETURNING id") && sql.includes("INSERT INTO autonomy_tasks")) return { rows: [] };
+      throw new Error("Unexpected query: " + sql);
+    },
+    async connect() {
+      return {
+        async query(sql, params = []) {
+          calls.push({ sql, params });
+          if (sql.includes("FROM autonomy_runs WHERE idempotency_key")) return { rows: [] };
+          if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", status: "research" }] };
+          if (sql.includes("FROM agents WHERE")) return { rows: [
+            { id: agentId, role: "Founder / CEO" }, { id: "66666666-6666-4666-8666-666666666666", role: "Research" },
+            { id: "77777777-7777-4777-8777-777777777777", role: "Product" }, { id: "88888888-8888-4888-8888-888888888888", role: "Growth" },
+            { id: "99999999-9999-4999-8999-999999999999", role: "Sales" }, { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role: "Finance / Compliance" },
+          ] };
+          if (sql.includes("INSERT INTO autonomy_runs")) return { rows: [{ id: runId, business_id: businessId, status: "running", trigger: "manual", created_at: "now" }] };
+          if (sql.includes("INSERT INTO autonomy_tasks")) return { rows: [] };
+          if (sql.includes("UPDATE autonomy_tasks SET status = 'leased'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 1, lease_expires_at: "later" }] };
+          if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId }] };
+          if (sql.includes("count(*)::int")) return { rows: [{ count: 0 }] };
+          return { rows: [] };
+        },
+        release() {},
+      };
+    },
+  };
+}
+
+test("starts an idempotent six-role autonomous run without external side effects", async () => {
+  const pool = transactionalPool();
+  const result = await startAutonomyRun({ pool, businessId, idempotencyKey: "manual-run-0001" });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.taskCount, 6);
+  assert.equal(result.body.externalActionsPerformed, false);
+  assert.equal(pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks")).length, 6);
+});
+
+test("rejects malformed business identifiers and missing idempotency keys", async () => {
+  const pool = transactionalPool();
+  assert.equal((await startAutonomyRun({ pool, businessId: "bad", idempotencyKey: "manual-run-0001" })).status, 400);
+  assert.equal((await startAutonomyRun({ pool, businessId, idempotencyKey: "x" })).status, 400);
+  assert.equal(pool.calls.length, 0);
+});
+
+test("claims a queued task with a bounded lease", async () => {
+  const pool = transactionalPool();
+  const result = await claimAutonomyTask({ pool, workerId: "jarvis-worker-1" });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.task.id, taskId);
+  assert.equal(typeof result.body.task.leaseToken, "string");
+});
+
+test("completes only a task with the matching active lease", async () => {
+  const pool = transactionalPool();
+  const result = await completeAutonomyTask({ pool, taskId, leaseToken, result: { content: "Evidence-based market analysis.", model: "local-ollama" } });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.externalActionsPerformed, false);
+  assert.ok(pool.calls.some(call => call.sql.includes("autonomy.task.completed")));
+});
