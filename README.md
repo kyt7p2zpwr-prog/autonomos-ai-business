@@ -74,3 +74,17 @@ For a local database, set `DATABASE_URL` then run `npm run db:migrate`.
 ## Truthful release criteria
 
 The platform is not a live operating business until it demonstrates a source-backed opportunity, a published purchasable product, a real customer order, a signed and verified payment event, fulfilment, reconciled fees/refunds/expenses/net proceeds, and a complete audit trail. Until then, describe records as research, draft, prototype or pending—not sales, cash or profit.
+
+
+## iyzico Checkout Form integration (sandbox-first)
+
+The `payments/iyzico-checkout.js` adapter implements server-side Checkout Form initialization and token-based payment retrieval. It never trusts the browser callback as proof of payment: the callback token is retrieved from iyzico and the order is marked paid only when the provider reports `paymentStatus=SUCCESS`, `fraudStatus=1`, the paid amount matches the server-stored order total, and the currency matches.
+
+Configure these Render environment variables only after the merchant account is approved:
+
+- `IYZICO_API_KEY`: iyzico API key (server-side secret).
+- `IYZICO_SECRET_KEY`: iyzico secret key (server-side secret).
+- `IYZICO_BASE_URL`: `https://sandbox-api.iyzipay.com` for sandbox, or `https://api.iyzipay.com` for live credentials.
+- `IYZICO_CALLBACK_URL`: public HTTPS URL ending in `/api/payments/iyzico/callback`.
+
+Authenticated owner endpoint: `POST /api/real/payments/iyzico/checkout` with an existing pending order ID and buyer/billing details. Public provider callback: `POST /api/payments/iyzico/callback`. A product must already be published and the order must be pending. This adapter currently supports TRY and virtual/digital basket items only. No live payment is possible until iyzico approves the merchant and valid credentials are configured. Sandbox tests must be completed before switching the base URL to production.
