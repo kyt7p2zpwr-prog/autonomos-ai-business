@@ -38,6 +38,7 @@ function transactionalPool() {
           ] };
           if (sql.includes("INSERT INTO autonomy_runs")) return { rows: [{ id: runId, business_id: businessId, status: "running", trigger: "manual", created_at: "now" }] };
           if (sql.includes("INSERT INTO autonomy_tasks")) return { rows: [] };
+          if (sql.includes("SELECT t.id, t.run_id, t.business_id")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 0 }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'leased'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 1, lease_expires_at: "later" }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId }] };
           if (sql.includes("count(*)::int")) return { rows: [{ count: 0 }] };
