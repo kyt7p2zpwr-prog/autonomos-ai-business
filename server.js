@@ -13,6 +13,7 @@ import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease
 import { handleIyzicoPayments } from "./payments/iyzico-checkout.js";
 import { createPaymentProviderRegistry } from "./payments/provider-registry.js";
 import { handleManualTransfer } from "./payments/manual-transfer.js";
+import { handlePaytrPayments } from "./payments/paytr.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -32,6 +33,7 @@ const maxBody = 48_000;
 const paymentProviders = createPaymentProviderRegistry([
   { id: "iyzico", handle: handleIyzicoPayments },
   { id: "manual_transfer", handle: handleManualTransfer },
+  { id: "paytr", handle: handlePaytrPayments },
 ]);
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
