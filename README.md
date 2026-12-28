@@ -98,3 +98,8 @@ Payment routes are dispatched through a provider registry rather than hard-wired
 ## Manual bank transfer fallback
 
 A separate `manual_transfer` adapter is available without an online payment gateway. It stays disabled until `MANUAL_TRANSFER_BANK_NAME`, `MANUAL_TRANSFER_ACCOUNT_NAME`, `MANUAL_TRANSFER_IBAN`, and (optionally) `MANUAL_TRANSFER_CURRENCY` are configured as server environment variables. It creates a unique payment reference but never marks an order paid automatically. Only an authenticated owner confirmation after checking the actual bank statement can reconcile the transfer; the confirmation writes a verified payment event, one idempotent gross-revenue ledger entry, and an audit event. It is not a substitute for public checkout, legal readiness, or customer-facing bank-transfer instructions.
+
+
+## PayTR iFrame adapter
+
+PayTR is implemented as a separate card-payment adapter using the official iFrame token flow and signed server-to-server callback. Configure `PAYTR_MERCHANT_ID`, `PAYTR_MERCHANT_KEY`, `PAYTR_MERCHANT_SALT`, `PAYTR_OK_URL`, `PAYTR_FAIL_URL`, and `PAYTR_CALLBACK_URL` as server environment variables only after PayTR merchant approval. The callback URL must be configured in the PayTR merchant panel to `/api/payments/paytr/callback`. `PAYTR_TEST_MODE` defaults to `1`; production mode requires an explicit `0`. The callback HMAC is checked with a timing-safe comparison, and the order is only marked paid when the signed amount and currency match the server-stored order. PayTR iFrame integration docs: https://dev.paytr.com/en/iframe-api/iframe-api-1-adim and https://dev.paytr.com/en/iframe-api/iframe-api-2-adim.
