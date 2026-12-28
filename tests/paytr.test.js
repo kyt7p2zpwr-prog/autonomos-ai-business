@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { handlePaytrPayments, createPaytrTokenSignature, verifyPaytrCallbackHash } from "../payments/paytr.js";
 
 test("PayTR token signature follows the provider HMAC-SHA256 format", () => {
@@ -11,8 +12,9 @@ test("PayTR token signature follows the provider HMAC-SHA256 format", () => {
 test("PayTR callback signature verifies the exact signed fields and rejects tampering", () => {
   const merchantKey = "merchant-key"; const merchantSalt = "merchant-salt";
   const merchantOid = "JARVISABC123"; const status = "success"; const totalAmount = "149000";
-  const hash = (awaitImportHmac => awaitImportHmac)(null);
-  assert.equal(typeof hash, "object");
+  const hash = createHmac("sha256", merchantKey).update(merchantOid + merchantSalt + status + totalAmount).digest("base64");
+  assert.equal(verifyPaytrCallbackHash({ merchantOid, merchantSalt, status, totalAmount, receivedHash: hash, merchantKey }), true);
+  assert.equal(verifyPaytrCallbackHash({ merchantOid, merchantSalt, status, totalAmount: "149001", receivedHash: hash, merchantKey }), false);
 });
 
 test("PayTR checkout stays disabled until merchant credentials and HTTPS return URLs exist", async () => {
