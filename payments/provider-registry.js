@@ -14,7 +14,7 @@ export function createPaymentProviderRegistry(initialProviders = []) {
     get(id) { return providers.get(id) || null; },
     list() { return [...providers.keys()]; },
     async dispatch(context) {
-      const match = context.url.pathname.match(/^\/api\/(?:real\/)?payments\/([a-z][a-z0-9_-]{1,31})\/(checkout|callback)$/);
+      const match = context.url.pathname.match(/^\/api\/(?:real\/)?payments\/([a-z][a-z0-9_-]{1,31})\/(checkout|callback|confirm)$/);
       if (!match) return false;
       const provider = providers.get(match[1]);
       if (!provider) return context.send(context.res, 501, { error: "Bu ödeme sağlayıcısı henüz etkin değil.", provider: match[1], availableProviders: [...providers.keys()] });
