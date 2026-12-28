@@ -56,7 +56,8 @@ test("ingests curated feeds idempotently and records an audit event", async () =
   const fetchCalls = [];
   const fetchImpl = async url => {
     fetchCalls.push(url);
-    const body = url.includes("ecb.europa.eu") ? rss : eurostatRss;\n    return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
+    const body = url.includes("ecb.europa.eu") ? rss : eurostatRss;
+    return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
   };
   const fixedNow = () => new Date("2026-12-28T12:00:00.000Z");
   const result = await ingestPublicResearchFeeds({
