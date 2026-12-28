@@ -87,7 +87,8 @@ export async function handleIyzicoPayments({ req, res, url, pool, send, body, en
               p.id AS product_id, p.name AS product_name, b.name AS business_name
        FROM orders o JOIN products p ON p.id = o.product_id
        JOIN businesses b ON b.id = o.business_id
-       WHERE o.id = $1 AND p.status = 'published'`,
+       WHERE o.id = $1 AND p.status = 'published'
+         AND b.status = 'selling' AND b.legal_status = 'registered'`,
       [orderId]
     );
     const order = found.rows[0];
@@ -181,10 +182,12 @@ export async function handleIyzicoPayments({ req, res, url, pool, send, body, en
         payload: { locale: "tr", conversationId: order.id, token },
       });
       const paidMinor = amountToMinor(result.paidPrice);
+      const listedMinor = amountToMinor(result.price);
       const isPaid = result.paymentStatus === "SUCCESS"
         && result.status === "success"
         && Number(result.fraudStatus) === 1
         && paidMinor === Number(order.total_minor)
+        && listedMinor === Number(order.total_minor)
         && result.currency === order.currency
         && Boolean(result.paymentId);
       if (isPaid) {
@@ -192,18 +195,19 @@ export async function handleIyzicoPayments({ req, res, url, pool, send, body, en
         try {
           await client.query("BEGIN");
           const locked = await client.query("SELECT status FROM orders WHERE id = $1 FOR UPDATE", [order.id]);
-          if (locked.rows[0]?.status === "pending") {
-            await client.query(
-              `INSERT INTO payment_events
-               (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
-               VALUES ($1, 'iyzico', $2, 'payment.success', $3, $4, true, $5::jsonb)
-               ON CONFLICT (provider, provider_event_id) DO NOTHING`,
-              [order.id, String(result.paymentId), paidMinor, result.currency, JSON.stringify({
-                paymentId: result.paymentId, paymentStatus: result.paymentStatus,
-                fraudStatus: result.fraudStatus, paidPrice: result.paidPrice,
-                price: result.price, currency: result.currency, token,
-              })]
-            );
+          if (!locked.rows[0]) throw new Error("Order disappeared during payment verification");
+          await client.query(
+            `INSERT INTO payment_events
+             (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
+             VALUES ($1, 'iyzico', $2, 'payment.success', $3, $4, true, $5::jsonb)
+             ON CONFLICT (provider, provider_event_id) DO NOTHING`,
+            [order.id, String(result.paymentId), paidMinor, result.currency, JSON.stringify({
+              paymentId: result.paymentId, paymentStatus: result.paymentStatus,
+              fraudStatus: result.fraudStatus, paidPrice: result.paidPrice,
+              price: result.price, currency: result.currency, token,
+            })]
+          );
+          if (locked.rows[0].status === "pending") {
             await client.query(
               "UPDATE orders SET status = 'paid' WHERE id = $1 AND status = 'pending'",
               [order.id]
@@ -213,6 +217,13 @@ export async function handleIyzicoPayments({ req, res, url, pool, send, body, en
               [order.business_id, JSON.stringify({ orderId: order.id, paymentId: result.paymentId, amountMinor: paidMinor })]
             );
           }
+          await client.query(
+            `INSERT INTO ledger_entries
+             (business_id, order_id, entry_type, amount_minor, currency, source, external_reference, description)
+             VALUES ($1, $2, 'revenue', $3, $4, 'verified_payment', $5, 'Verified gross customer payment')
+             ON CONFLICT (order_id) WHERE order_id IS NOT NULL AND entry_type = 'revenue' AND source = 'verified_payment' DO NOTHING`,
+            [order.business_id, order.id, paidMinor, result.currency, String(result.paymentId)]
+          );
           await client.query("COMMIT");
         } catch (error) {
           await client.query("ROLLBACK");
