@@ -26,6 +26,8 @@ test("parses official RSS entries with provenance and a clean excerpt", () => {
   assert.match(items[0].contentHash, /^[a-f0-9]{64}$/);
 });
 
+const eurostatRss = `<rss><channel><item><title>Eurostat update</title><link>https://ec.europa.eu/eurostat/data/update</link><description>Dataset update notice</description><pubDate>Mon, 28 Dec 2026 11:00:00 GMT</pubDate></item></channel></rss>`;
+
 test("parses Atom links and rejects an unapproved host", () => {
   const atom = `<feed><entry><title>Eurostat dataset</title><link href="https://ec.europa.eu/eurostat/data/test"/><summary>Dataset revised</summary><updated>2026-12-28T09:00:00Z</updated></entry><entry><title>Bad</title><link href="https://example.com/bad"/></entry></feed>`;
   const items = parseResearchFeed(atom, RESEARCH_FEEDS[1]);
@@ -54,7 +56,7 @@ test("ingests curated feeds idempotently and records an audit event", async () =
   const fetchCalls = [];
   const fetchImpl = async url => {
     fetchCalls.push(url);
-    return { ok: true, headers: { get: () => String(Buffer.byteLength(rss)) }, text: async () => rss };
+    const body = url.includes("ecb.europa.eu") ? rss : eurostatRss;\n    return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
   };
   const fixedNow = () => new Date("2026-12-28T12:00:00.000Z");
   const result = await ingestPublicResearchFeeds({
