@@ -30,7 +30,7 @@ function transactionalPool() {
         async query(sql, params = []) {
           calls.push({ sql, params });
           if (sql.includes("FROM autonomy_runs WHERE idempotency_key")) return { rows: [] };
-          if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", status: "research" }] };
+          if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", description: "Autonomous business", legal_status: "unregistered", status: "research" }] };
           if (sql.includes("FROM opportunities WHERE")) return { rows: [{ id: "opp-1", title: "Opportunity", problem: "Problem", target_customer: "SMB", evidence: [], estimated_cost_minor: 0, proposed_price_minor: 0, status: "research" }] };
           if (sql.includes("FROM products WHERE")) return { rows: [] };
           if (sql.includes("SELECT count(*)::int AS order_count")) return { rows: [{ order_count: 0, paid_order_count: 0, fulfilled_order_count: 0, ledger_entry_count: 0 }] };
