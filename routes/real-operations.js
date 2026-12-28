@@ -242,7 +242,7 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
     return send(res, 200, { ok: true, notifications: items.rows, unreadCount: count.rows[0]?.unread_count || 0 });
   }
 
-  const notificationReadMatch = url.pathname.match(/^\\/api\\/real\\/notifications\\/([0-9a-f-]{36})\\/read$/i);
+  const notificationReadMatch = url.pathname.match(new RegExp("^/api/real/notifications/([0-9a-f-]{36})/read$", "i"));
   if (req.method === "POST" && notificationReadMatch) {
     const notificationId = notificationReadMatch[1];
     const input = await body(req);
