@@ -54,7 +54,7 @@ async function runInference(messages) {
 }
 
 console.log(`JARVIS local worker started: ${workerId}; model: ${model}`);
-console.log("Worker only generates proposal drafts. It cannot execute external actions.");
+console.log("Worker generates proposal drafts and autonomy analyses only. It cannot execute external actions.");
 
 while (true) {
   try {
