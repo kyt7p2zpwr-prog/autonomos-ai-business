@@ -60,31 +60,46 @@ while (true) {
   try {
     const response = await request(`${apiBase}/api/worker/next`, { workerId });
     const job = response.job;
-    if (!job) {
+    if (job) {
+      console.log(`Claimed proposal job ${job.id} (attempt ${job.attempts})`);
+      try {
+        const content = await runInference(job.payload?.messages);
+        const completed = await request(`${apiBase}/api/worker/complete`, {
+          jobId: job.id, businessId: job.business_id, leaseToken: job.leaseToken,
+          result: { content, model },
+        });
+        console.log(`Completed proposal job ${job.id}; proposal persisted: ${Boolean(completed.proposal?.id)}`);
+      } catch (error) {
+        console.error(`Proposal job ${job.id} failed:`, error.message);
+        try {
+          await request(`${apiBase}/api/worker/fail`, { jobId: job.id, leaseToken: job.leaseToken, error: error.message });
+        } catch (reportError) {
+          console.error("Could not report proposal failure; lease will expire automatically:", reportError.message);
+        }
+      }
+      continue;
+    }
+
+    const autonomyResponse = await request(`${apiBase}/api/worker/autonomy/next`, { workerId });
+    const task = autonomyResponse.task;
+    if (!task) {
       await sleep(pollMs);
       continue;
     }
-    console.log(`Claimed job ${job.id} (attempt ${job.attempts})`);
+    console.log(`Claimed autonomy task ${task.id}: ${task.title} (attempt ${task.attempts})`);
     try {
-      const content = await runInference(job.payload?.messages);
-      const completed = await request(`${apiBase}/api/worker/complete`, {
-        jobId: job.id,
-        businessId: job.business_id,
-        leaseToken: job.leaseToken,
-        result: { content, model },
+      const messages = [
+        { role: "system", content: `You are a cautious autonomous business agent. ${task.instructions} Use only supplied context. Return a concise, structured analysis with assumptions, evidence gaps, recommended next steps, risks, and measurable success criteria. Do not claim actions, customer contact, publication, payments, or revenue occurred. Never request secrets or bypass approval.` },
+        { role: "user", content: JSON.stringify({ taskType: task.task_type, title: task.title, business: task.input }) },
+      ];
+      const content = await runInference(messages);
+      await request(`${apiBase}/api/worker/autonomy/complete`, {
+        taskId: task.id, leaseToken: task.leaseToken, result: { content, model },
       });
-      console.log(`Completed job ${job.id}; proposal persisted: ${Boolean(completed.proposal?.id)}`);
+      console.log(`Completed autonomy task ${task.id}; no external action was performed.`);
     } catch (error) {
-      console.error(`Job ${job.id} failed:`, error.message);
-      try {
-        await request(`${apiBase}/api/worker/fail`, {
-          jobId: job.id,
-          leaseToken: job.leaseToken,
-          error: error.message,
-        });
-      } catch (reportError) {
-        console.error("Could not report worker failure; lease will expire automatically:", reportError.message);
-      }
+      console.error(`Autonomy task ${task.id} failed:`, error.message);
+      // The lease expires and the server retries it up to the configured attempt limit.
     }
   } catch (error) {
     console.error("Worker poll failed:", error.message);
