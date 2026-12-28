@@ -10,6 +10,7 @@ import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
+import { handleIyzicoPayments } from "./payments/iyzico-checkout.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -177,6 +178,8 @@ const server = http.createServer(async (req, res) => {
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
     }
+    const paymentHandled = await handleIyzicoPayments({ req, res, url, pool, send, body });
+    if (paymentHandled !== false) return;
     if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
       const businessId = url.searchParams.get("businessId") || "";
       const status = url.searchParams.get("status") || "pending";
