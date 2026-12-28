@@ -113,3 +113,59 @@ CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_business
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_verified_payment_once
  ON ledger_entries(order_id)
  WHERE order_id IS NOT NULL AND entry_type = 'revenue' AND source = 'verified_payment';
+
+
+-- Durable owner notifications. Database triggers keep order/payment state changes
+-- and notification creation in the same transaction, including provider callbacks.
+CREATE TABLE IF NOT EXISTS owner_notifications (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+ event_type TEXT NOT NULL CHECK (event_type IN ('order.created','payment.verified','order.fulfilled')),
+ title TEXT NOT NULL,
+ message TEXT NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ read_at TIMESTAMPTZ,
+ UNIQUE (business_id, order_id, event_type)
+);
+CREATE INDEX IF NOT EXISTS idx_owner_notifications_unread
+ ON owner_notifications(business_id, created_at DESC) WHERE read_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_owner_notifications_business
+ ON owner_notifications(business_id, created_at DESC);
+
+CREATE OR REPLACE FUNCTION notify_owner_on_order_event() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+ product_label TEXT;
+ notification_type TEXT;
+ notification_title TEXT;
+ notification_message TEXT;
+BEGIN
+ SELECT name INTO product_label FROM products WHERE id = NEW.product_id;
+ IF TG_OP = 'INSERT' THEN
+   notification_type := 'order.created';
+   notification_title := 'Yeni sipariş';
+   notification_message := COALESCE(product_label, 'Ürün') || ' için yeni sipariş oluşturuldu. Ödeme henüz doğrulanmış değil.';
+ ELSIF OLD.status IS DISTINCT FROM NEW.status AND NEW.status = 'paid' THEN
+   notification_type := 'payment.verified';
+   notification_title := 'Ödeme doğrulandı';
+   notification_message := COALESCE(product_label, 'Ürün') || ' siparişinin ödemesi sunucu tarafından doğrulandı.';
+ ELSIF OLD.status IS DISTINCT FROM NEW.status AND NEW.status = 'fulfilled' THEN
+   notification_type := 'order.fulfilled';
+   notification_title := 'Sipariş teslim edildi';
+   notification_message := COALESCE(product_label, 'Ürün') || ' siparişi teslim edildi olarak kaydedildi.';
+ ELSE
+   RETURN NEW;
+ END IF;
+ INSERT INTO owner_notifications (business_id, order_id, event_type, title, message)
+ VALUES (NEW.business_id, NEW.id, notification_type, notification_title, notification_message)
+ ON CONFLICT (business_id, order_id, event_type) DO NOTHING;
+ RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_owner_notification_order_insert ON orders;
+CREATE TRIGGER trg_owner_notification_order_insert
+ AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION notify_owner_on_order_event();
+DROP TRIGGER IF EXISTS trg_owner_notification_order_status ON orders;
+CREATE TRIGGER trg_owner_notification_order_status
+ AFTER UPDATE OF status ON orders FOR EACH ROW EXECUTE FUNCTION notify_owner_on_order_event();
