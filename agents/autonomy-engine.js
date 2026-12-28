@@ -120,8 +120,10 @@ export async function listAutonomyTasks({ pool, businessId, runId = null }) {
   const filter = runId ? " AND run_id = $2" : "";
   if (runId) values.push(runId);
   const result = await pool.query(
-    `SELECT id, run_id, agent_id, task_type, title, status, result, attempts, last_error, created_at, updated_at
-     FROM autonomy_tasks WHERE business_id = $1${filter} ORDER BY created_at DESC LIMIT 200`,
+    `SELECT t.id, t.run_id, t.agent_id, t.task_type, t.title, t.status, t.result, t.attempts, t.last_error, t.created_at, t.updated_at,
+            r.status AS run_status
+     FROM autonomy_tasks t JOIN autonomy_runs r ON r.id = t.run_id
+     WHERE t.business_id = $1${runId ? " AND t.run_id = $2" : ""} ORDER BY t.created_at DESC LIMIT 200`,
     values,
   );
   return { status: 200, body: { ok: true, tasks: result.rows } };
@@ -208,6 +210,76 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
     );
     await client.query("COMMIT");
     return { status: 200, body: { ok: true, task: updated.rows[0], externalActionsPerformed: false } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function pauseAutonomyRun({ pool, businessId, runId }) {
+  if (!uuidPattern.test(String(businessId || "")) || !uuidPattern.test(String(runId || ""))) {
+    return { status: 400, body: { error: "Geçerli businessId ve runId gerekli." } };
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query(
+      "SELECT id, status FROM autonomy_runs WHERE id = $1 AND business_id = $2 FOR UPDATE",
+      [runId, businessId],
+    );
+    if (!found.rows[0]) {
+      await client.query("ROLLBACK");
+      return { status: 404, body: { error: "Otonom çalışma döngüsü bulunamadı." } };
+    }
+    if (found.rows[0].status !== "running") {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Yalnızca çalışan döngü duraklatılabilir.", currentStatus: found.rows[0].status } };
+    }
+    await client.query("UPDATE autonomy_runs SET status = 'paused' WHERE id = $1", [runId]);
+    const released = await client.query(
+      "UPDATE autonomy_tasks SET status = 'queued', lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE run_id = $1 AND status = 'leased' RETURNING id",
+      [runId],
+    );
+    await client.query(
+      "INSERT INTO audit_events (business_id, actor_type, event_type, details) VALUES ($1, 'user', 'autonomy.run.paused', $2::jsonb)",
+      [businessId, JSON.stringify({ runId, releasedLeases: released.rows.length })],
+    );
+    await client.query("COMMIT");
+    return { status: 200, body: { ok: true, runId, status: "paused", releasedLeases: released.rows.length } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function resumeAutonomyRun({ pool, businessId, runId }) {
+  if (!uuidPattern.test(String(businessId || "")) || !uuidPattern.test(String(runId || ""))) {
+    return { status: 400, body: { error: "Geçerli businessId ve runId gerekli." } };
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const updated = await client.query(
+      "UPDATE autonomy_runs SET status = 'running', started_at = COALESCE(started_at, now()), finished_at = NULL WHERE id = $1 AND business_id = $2 AND status = 'paused' RETURNING id, status",
+      [runId, businessId],
+    );
+    if (!updated.rows[0]) {
+      const found = await client.query("SELECT status FROM autonomy_runs WHERE id = $1 AND business_id = $2", [runId, businessId]);
+      await client.query("ROLLBACK");
+      return found.rows[0]
+        ? { status: 409, body: { error: "Yalnızca duraklatılmış döngü devam ettirilebilir.", currentStatus: found.rows[0].status } }
+        : { status: 404, body: { error: "Otonom çalışma döngüsü bulunamadı." } };
+    }
+    await client.query(
+      "INSERT INTO audit_events (business_id, actor_type, event_type, details) VALUES ($1, 'user', 'autonomy.run.resumed', $2::jsonb)",
+      [businessId, JSON.stringify({ runId })],
+    );
+    await client.query("COMMIT");
+    return { status: 200, body: { ok: true, runId, status: "running" } };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
