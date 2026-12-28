@@ -38,3 +38,39 @@ test("manual transfer rejects a bank account with an invalid IBAN checksum", asy
   assert.equal(res.status, 503);
   assert.match(res.payload.error, /henüz yapılandırılmadı/i);
 });
+
+test("manual transfer confirmation records payment and gross revenue only after explicit bank-statement confirmation", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{
+        id: "00000000-0000-4000-8000-000000000001",
+        business_id: "00000000-0000-4000-8000-000000000002",
+        total_minor: "149000", currency: "TRY", status: "pending",
+        provider_order_id: "manual_transfer:JARVIS-ABCDEF123456",
+      }] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const res = {};
+  const handled = await handleManualTransfer({
+    req: { method: "POST" }, res,
+    url: new URL("https://jarvis.test/api/real/payments/manual_transfer/confirm"),
+    pool: { connect: async () => client },
+    send: (_res, status, payload) => { res.status = status; res.payload = payload; return true; },
+    body: async () => ({
+      orderId: "00000000-0000-4000-8000-000000000001",
+      reference: "JARVIS-ABCDEF123456",
+      confirmBankStatement: true,
+    }),
+    env: {},
+  });
+  assert.equal(handled, true);
+  assert.equal(res.status, 200);
+  assert.equal(res.payload.status, "paid");
+  assert.ok(calls.some(call => call.sql.includes("INSERT INTO payment_events")));
+  assert.ok(calls.some(call => call.sql.includes("INSERT INTO ledger_entries")));
+  assert.ok(calls.some(call => call.sql.includes("payment.manually_verified")));
+});
