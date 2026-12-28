@@ -42,7 +42,7 @@ test("parses World Bank macro indicators with country and period provenance", ()
   const items = parseWorldBankIndicatorResponse([{}, [
     { countryiso3code: "USA", date: "2024", value: 29167000000000, country: { value: "United States" } },
     { countryiso3code: "DEU", date: "2023", value: 4456080000000, country: { value: "Germany" } },
-    { countryiso3code: "BAD", date: "unknown", value: null, country: { value: "Invalid" } },
+    { countryiso3code: "BAD", date: "2024", value: null, country: { value: "Invalid" } },
   ]], indicator, sourceUrl);
   assert.equal(items.length, 2);
   assert.equal(items[0].sourceId, "worldbank_gdp");
