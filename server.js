@@ -10,6 +10,11 @@ import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
+import { handleIyzicoPayments, isIyzicoConfigured } from "./payments/iyzico-checkout.js";
+import { createPaymentProviderRegistry } from "./payments/provider-registry.js";
+import { handleManualTransfer, isManualTransferConfigured } from "./payments/manual-transfer.js";
+import { handlePaytrPayments, isPaytrConfigured } from "./payments/paytr.js";
+import { handlePublicStorefront } from "./payments/public-storefront.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -26,6 +31,11 @@ const databaseReady = dbConfigured
     })
   : Promise.resolve(false);
 const maxBody = 48_000;
+const paymentProviders = createPaymentProviderRegistry([
+  { id: "iyzico", handle: handleIyzicoPayments },
+  { id: "manual_transfer", handle: handleManualTransfer },
+  { id: "paytr", handle: handlePaytrPayments },
+]);
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
 const systemPrompt = `Sen JARVIS! simülasyonundaki bir şirketin karar ajanısın. Sadece verilen sanal şirket verileriyle çalışırsın. Gerçek dünyada işlem yaptığını iddia etme; dışarıya mesaj gönderme, ödeme yapma, hesap açma veya gerçek para hareketi önerme. Bir ekonomik simülasyonda ölçülü, tutarlı ve uygulanabilir karar ver. Yalnızca geçerli JSON döndür: {"decision":"...","reasoning":"...","action":{"type":"price|marketing|product|strategy","value":number,"note":"..."},"risk":"low|medium|high","kpi":"..."}. marketing value 0-100 sanal birim olmalı; karar ve note içinde uygulanacak miktar tam olarak bu value ile aynı olmalı. Gerçek para harcandığını iddia etme..`;
@@ -80,7 +90,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
-      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), localWorkerConfigured: Boolean(aiWorkerToken), model: apiKey ? modelName : null });
+      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), localWorkerConfigured: Boolean(aiWorkerToken), model: apiKey ? modelName : null, paymentMethodsConfigured: { iyzico: isIyzicoConfigured(), paytr: isPaytrConfigured(), manualTransfer: isManualTransferConfigured() } });
     }
     if (req.method === "GET" && url.pathname === "/api/real/status") {
       if (!dbConfigured || !pool) return send(res, 200, { ok: true, databaseConfigured: false, databaseConnected: false, mode: "not_configured" });
@@ -92,37 +102,12 @@ const server = http.createServer(async (req, res) => {
         return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "unavailable" });
       }
     }
-    if (req.method === "GET" && /^\/store\/[0-9a-f-]{36}$/i.test(url.pathname)) {
-      const productId = url.pathname.slice("/store/".length);
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productId)) return send(res, 404, { error: "Ürün bulunamadı." });
+    if (url.pathname.startsWith("/store/") || url.pathname.startsWith("/order/")) {
       if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
-      const result = await pool.query(
-        `SELECT p.id, p.name, p.description, p.price_minor, p.currency, p.created_at,
-                b.name AS business_name
-         FROM products p JOIN businesses b ON b.id = p.business_id
-         WHERE p.id = $1 AND p.status = 'published'`,
-        [productId]
-      );
-      if (!result.rows[0]) return send(res, 404, { error: "Ürün bulunamadı veya yayımdan kaldırıldı." });
-      const product = result.rows[0];
-      const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
-      })[char]);
-      const price = (Number(product.price_minor) / 100).toLocaleString("tr-TR", {
-        style: "currency", currency: product.currency || "TRY"
+      const storefrontHandled = await handlePublicStorefront({
+        req, res, url, pool, send, paymentProviders, rateLimit, sameOrigin,
       });
-      res.writeHead(200, {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "public, max-age=60",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-        "x-content-type-options": "nosniff"
-      });
-      return res.end(`<!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(product.name)} · JARVIS</title>
-<style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#101116;color:#f5f1e8;font:16px system-ui,sans-serif}.card{width:min(100%,680px);padding:32px;border:1px solid #37343a;border-radius:18px;background:#191a21}.brand{color:#d9b979;letter-spacing:.14em;font-weight:800}h1{font-size:clamp(25px,5vw,38px);margin:28px 0 8px}.business{color:#b7ad9b}.description{line-height:1.7;white-space:pre-wrap;margin:24px 0}.price{font-size:30px;color:#e4c98e;font-weight:800}.notice{margin-top:24px;padding:14px;border-left:3px solid #d9b979;background:#25232a;color:#ddd4c4;line-height:1.5;font-size:14px}
-</style></head><body><main class="card"><div class="brand">JARVIS! · ÜRÜN</div><h1>${escapeHtml(product.name)}</h1><div class="business">${escapeHtml(product.business_name)}</div><p class="description">${escapeHtml(product.description)}</p><div class="price">${escapeHtml(price)}</div><div class="notice">Bu ürün sayfası yayındadır. Güvenli ödeme altyapısı henüz bağlanmadığı için şu anda satın alma veya ödeme alınması mümkün değildir.</div></main></body></html>`);
+      if (storefrontHandled !== false) return;
     }
     if (url.pathname.startsWith("/api/worker/")) {
       const bearer = req.headers.authorization || "";
@@ -177,6 +162,8 @@ const server = http.createServer(async (req, res) => {
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
     }
+    const paymentHandled = await paymentProviders.dispatch({ req, res, url, pool, send, body });
+    if (paymentHandled !== false) return;
     if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
       const businessId = url.searchParams.get("businessId") || "";
       const status = url.searchParams.get("status") || "pending";

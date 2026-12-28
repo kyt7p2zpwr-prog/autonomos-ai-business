@@ -114,3 +114,45 @@ test("publishes a complete product only after explicit confirmation and audits i
   assert.equal(h.sent[0].data.checkout.available, false);
   assert.equal(h.calls.some(c => c.sql.includes("INSERT INTO audit_events")), true);
 });
+
+test("fulfillment requires explicit delivery evidence before any database mutation", async () => {
+  const h = harness();
+  await handleRealOperations({
+    req: { method: "POST" }, res: {},
+    url: new URL("https://jarvis.test/api/real/orders/123e4567-e89b-42d3-a456-426614174003/fulfill"),
+    pool: h.pool, send: h.send,
+    body: async () => ({ confirmDelivered: false, deliveryReference: "" }),
+  });
+  assert.equal(h.sent[0].status, 400);
+  assert.equal(h.calls.length, 0);
+});
+
+test("fulfillment only marks a paid order fulfilled and writes an audit event", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT o.id, o.business_id, o.status")) return { rows: [{
+        id: "123e4567-e89b-42d3-a456-426614174003",
+        business_id: "123e4567-e89b-42d3-a456-426614174000",
+        status: "paid",
+        workspace_id: "123e4567-e89b-42d3-a456-426614174001",
+      }] };
+      if (sql.includes("UPDATE orders SET status = 'fulfilled'")) return { rows: [{ id: params[0], status: "fulfilled" }] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const sent = [];
+  await handleRealOperations({
+    req: { method: "POST" }, res: {},
+    url: new URL("https://jarvis.test/api/real/orders/123e4567-e89b-42d3-a456-426614174003/fulfill"),
+    pool: { connect: async () => client },
+    send: (_res, status, data) => { sent.push({ status, data }); return true; },
+    body: async () => ({ confirmDelivered: true, deliveryReference: "Teslimat e-postası gönderildi." }),
+  });
+  assert.equal(sent[0].status, 200);
+  assert.equal(sent[0].data.order.status, "fulfilled");
+  assert.ok(calls.some(call => call.sql.includes("UPDATE orders SET status = 'fulfilled'")));
+  assert.ok(calls.some(call => call.sql.includes("order.fulfilled")));
+});

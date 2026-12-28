@@ -92,6 +92,54 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
     }
   }
 
+  const fulfillMatch = url.pathname.match(/^\/api\/real\/orders\/([0-9a-f-]{36})\/fulfill$/i);
+  if (req.method === "POST" && fulfillMatch) {
+    const orderId = fulfillMatch[1];
+    const input = await body(req);
+    const deliveryReference = typeof input.deliveryReference === "string" ? input.deliveryReference.trim().slice(0, 1000) : "";
+    if (input.confirmDelivered !== true || deliveryReference.length < 4) {
+      return send(res, 400, { error: "Teslimatın gerçekten tamamlandığı açıkça onaylanmalı ve teslimat notu veya bağlantısı girilmeli." });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query(
+        `SELECT o.id, o.business_id, o.status, b.workspace_id
+         FROM orders o JOIN businesses b ON b.id = o.business_id
+         WHERE o.id = $1 FOR UPDATE OF o`,
+        [orderId],
+      );
+      const order = found.rows[0];
+      if (!order) {
+        await client.query("ROLLBACK");
+        return send(res, 404, { error: "Sipariş bulunamadı." });
+      }
+      if (order.status !== "paid") {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Yalnızca ödemesi doğrulanmış siparişler teslim edildi olarak işaretlenebilir." });
+      }
+      const updated = await client.query(
+        "UPDATE orders SET status = 'fulfilled' WHERE id = $1 AND status = 'paid' RETURNING id, status",
+        [orderId],
+      );
+      if (!updated.rows[0]) {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Sipariş durumu değişti; teslimat kaydedilmedi." });
+      }
+      await client.query(
+        "INSERT INTO audit_events (workspace_id, business_id, actor_type, actor_id, event_type, details) VALUES ($1, $2, 'user', 'owner', 'order.fulfilled', $3::jsonb)",
+        [order.workspace_id, order.business_id, JSON.stringify({ orderId, deliveryReference, explicitConfirmation: true })],
+      );
+      await client.query("COMMIT");
+      return send(res, 200, { ok: true, order: updated.rows[0] });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   if (req.method === "GET" && url.pathname === "/api/real/orders") {
     const businessId = url.searchParams.get("businessId") || "";
     if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
@@ -173,6 +221,50 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
     } finally {
       client.release();
     }
+  }
+
+
+  if (req.method === "GET" && url.pathname === "/api/real/notifications") {
+    const businessId = url.searchParams.get("businessId") || "";
+    if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+    const [items, count] = await Promise.all([
+      pool.query(
+        `SELECT n.id, n.business_id, n.order_id, n.event_type, n.title, n.message,
+                n.created_at, n.read_at, o.total_minor, o.currency, o.status
+         FROM owner_notifications n
+         JOIN orders o ON o.id = n.order_id
+         WHERE n.business_id = $1
+         ORDER BY n.created_at DESC LIMIT 100`,
+        [businessId],
+      ),
+      pool.query("SELECT count(*)::int AS unread_count FROM owner_notifications WHERE business_id = $1 AND read_at IS NULL", [businessId]),
+    ]);
+    return send(res, 200, { ok: true, notifications: items.rows, unreadCount: count.rows[0]?.unread_count || 0 });
+  }
+
+  const notificationReadMatch = url.pathname.match(new RegExp("^/api/real/notifications/([0-9a-f-]{36})/read$", "i"));
+  if (req.method === "POST" && notificationReadMatch) {
+    const notificationId = notificationReadMatch[1];
+    const input = await body(req);
+    const businessId = String(input.businessId || "");
+    if (!uuidPattern.test(notificationId) || !uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli bildirim ve işletme kimliği gerekli." });
+    const result = await pool.query(
+      "UPDATE owner_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND business_id = $2 RETURNING id, read_at",
+      [notificationId, businessId],
+    );
+    if (!result.rows[0]) return send(res, 404, { error: "Bildirim bulunamadı." });
+    return send(res, 200, { ok: true, notification: result.rows[0] });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/real/notifications/read-all") {
+    const input = await body(req);
+    const businessId = String(input.businessId || "");
+    if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+    const result = await pool.query(
+      "UPDATE owner_notifications SET read_at = now() WHERE business_id = $1 AND read_at IS NULL RETURNING id",
+      [businessId],
+    );
+    return send(res, 200, { ok: true, markedRead: result.rowCount });
   }
 
   return false;
