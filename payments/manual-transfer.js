@@ -2,12 +2,18 @@ import { randomUUID } from "node:crypto";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function isValidIban(value) {
+  if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(value)) return false;
+  const rearranged = value.slice(4) + value.slice(0, 4);
+  const digits = rearranged.replace(/[A-Z]/g, character => String(character.charCodeAt(0) - 55));
+  try { return BigInt(digits) % 97n === 1n; } catch { return false; }
+}
 function settings(env) {
   const bankName = (env.MANUAL_TRANSFER_BANK_NAME || "").trim();
   const accountName = (env.MANUAL_TRANSFER_ACCOUNT_NAME || "").trim();
   const iban = (env.MANUAL_TRANSFER_IBAN || "").replace(/\s+/g, "").toUpperCase();
   const currency = (env.MANUAL_TRANSFER_CURRENCY || "TRY").toUpperCase();
-  if (!bankName || !accountName || !/^([A-Z]{2}[0-9A-Z]{13,32})$/.test(iban) || !/^[A-Z]{3}$/.test(currency)) return null;
+  if (!bankName || !accountName || !isValidIban(iban) || !/^[A-Z]{3}$/.test(currency)) return null;
   return { bankName, accountName, iban, currency };
 }
 
