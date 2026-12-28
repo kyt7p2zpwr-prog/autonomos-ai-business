@@ -102,7 +102,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "unavailable" });
       }
     }
-    if (url.pathname.startsWith("/store/")) {
+    if (url.pathname.startsWith("/store/") || url.pathname.startsWith("/order/")) {
       if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
       const storefrontHandled = await handlePublicStorefront({
         req, res, url, pool, send, paymentProviders, rateLimit, sameOrigin,
