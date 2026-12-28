@@ -36,7 +36,7 @@ Optional local AI worker:
 - `JARVIS_WORKER_ID`: stable worker identifier (default `windows-local-01`).
 - `JARVIS_POLL_MS`: worker polling interval in milliseconds (default `4000`).
 
-The local worker is optional and must run on a trusted machine with Ollama available. It is not a hosted always-on worker; when the machine is off or disconnected, queued jobs wait. Do not configure paid services or add a new hosting resource without an explicit budget decision.
+The local worker is optional and must run on a trusted machine with Ollama available. It is not a hosted always-on worker; when the machine is off or disconnected, queued jobs wait. On Windows, run `powershell -ExecutionPolicy Bypass -File .\\workers\\start-worker.ps1`; it checks gateway health and the local model, prompts for the token without echoing it, then starts the worker. The token must already be configured on the gateway. Do not configure paid services or add a new hosting resource without an explicit budget decision.
 
 No AI calls occur until a provider key is explicitly configured. Paid model use, advertising, purchases, external messages and legal commitments remain approval-gated.
 
