@@ -36,10 +36,10 @@ function tagText(block, tag) {
 
 function cleanExcerpt(value) {
   return decodeXml(value)
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 1800);
 }
@@ -60,7 +60,7 @@ function safeItemUrl(raw) {
 function parseItem(block, feed) {
   const title = cleanExcerpt(tagText(block, "title")).slice(0, 300);
   const rawLink = tagText(block, "link") ||
-    block.match(/<link\\b[^>]*href=["']([^"']+)["'][^>]*\\/?\s*>/i)?.[1] || "";
+    block.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*\/?\s*>/i)?.[1] || "";
   const url = safeItemUrl(rawLink);
   if (!title || !url) return null;
   const excerpt = cleanExcerpt(
@@ -92,7 +92,7 @@ export function parseResearchFeed(xml, feed) {
   if (typeof xml !== "string" || xml.length > 1_000_000) {
     throw new Error("Research feed payload is invalid or too large.");
   }
-  const blocks = [...xml.matchAll(/<(item|entry)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi)].map(match => match[0]);
+  const blocks = [...xml.matchAll(/<(item|entry)\b[^>]*>[\s\S]*?<\/\1\s*>/gi)].map(match => match[0]);
   const seen = new Set();
   return blocks.map(block => parseItem(block, feed)).filter(item => {
     if (!item || seen.has(item.contentHash)) return false;
