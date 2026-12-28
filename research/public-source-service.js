@@ -120,12 +120,12 @@ export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl) {
     const value = Number(row?.value);
     const countryCode = String(row?.countryiso3code || "").toUpperCase();
     const year = String(row?.date || "");
-    if (!Number.isFinite(value) || !/^[A-Z]{3}$/.test(countryCode) || !/^\\d{4}$/.test(year) || !row?.country?.value) {
+    if (!Number.isFinite(value) || !/^[A-Z]{3}$/.test(countryCode) || !/^\d{4}$/.test(year) || !row?.country?.value) {
       return null;
     }
     const sourceName = "World Bank — " + indicator.label;
     const contentHash = createHash("sha256")
-      .update([indicator.id, countryCode, year, String(value)].join("\\n"))
+      .update([indicator.id, countryCode, year, String(value)].join("\n"))
       .digest("hex");
     return {
       sourceId: indicator.id,
