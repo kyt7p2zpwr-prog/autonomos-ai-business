@@ -12,6 +12,7 @@ import { listRealAgentProposals, decideRealAgentProposal } from "./agents/propos
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
 import { handleIyzicoPayments } from "./payments/iyzico-checkout.js";
 import { createPaymentProviderRegistry } from "./payments/provider-registry.js";
+import { handleManualTransfer } from "./payments/manual-transfer.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -28,7 +29,10 @@ const databaseReady = dbConfigured
     })
   : Promise.resolve(false);
 const maxBody = 48_000;
-const paymentProviders = createPaymentProviderRegistry([{ id: "iyzico", handle: handleIyzicoPayments }]);
+const paymentProviders = createPaymentProviderRegistry([
+  { id: "iyzico", handle: handleIyzicoPayments },
+  { id: "manual_transfer", handle: handleManualTransfer },
+]);
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
 const systemPrompt = `Sen JARVIS! simülasyonundaki bir şirketin karar ajanısın. Sadece verilen sanal şirket verileriyle çalışırsın. Gerçek dünyada işlem yaptığını iddia etme; dışarıya mesaj gönderme, ödeme yapma, hesap açma veya gerçek para hareketi önerme. Bir ekonomik simülasyonda ölçülü, tutarlı ve uygulanabilir karar ver. Yalnızca geçerli JSON döndür: {"decision":"...","reasoning":"...","action":{"type":"price|marketing|product|strategy","value":number,"note":"..."},"risk":"low|medium|high","kpi":"..."}. marketing value 0-100 sanal birim olmalı; karar ve note içinde uygulanacak miktar tam olarak bu value ile aynı olmalı. Gerçek para harcandığını iddia etme..`;
