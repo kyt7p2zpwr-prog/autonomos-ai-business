@@ -15,7 +15,7 @@ function transactionalPool() {
     async query(sql, params = []) {
       calls.push({ sql, params });
       if (sql.includes("FROM autonomy_runs WHERE idempotency_key")) return { rows: [] };
-      if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", status: "research" }] };
+      if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", description: "Autonomous business", legal_status: "unregistered", status: "research" }] };
       if (sql.includes("FROM agents WHERE")) return { rows: [
         { id: agentId, role: "Founder / CEO" }, { id: "66666666-6666-4666-8666-666666666666", role: "Research" },
         { id: "77777777-7777-4777-8777-777777777777", role: "Product" }, { id: "88888888-8888-4888-8888-888888888888", role: "Growth" },
@@ -31,6 +31,9 @@ function transactionalPool() {
           calls.push({ sql, params });
           if (sql.includes("FROM autonomy_runs WHERE idempotency_key")) return { rows: [] };
           if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", status: "research" }] };
+          if (sql.includes("FROM opportunities WHERE")) return { rows: [{ id: "opp-1", title: "Opportunity", problem: "Problem", target_customer: "SMB", evidence: [], estimated_cost_minor: 0, proposed_price_minor: 0, status: "research" }] };
+          if (sql.includes("FROM products WHERE")) return { rows: [] };
+          if (sql.includes("SELECT count(*)::int AS order_count")) return { rows: [{ order_count: 0, paid_order_count: 0, fulfilled_order_count: 0, ledger_entry_count: 0 }] };
           if (sql.includes("FROM agents WHERE")) return { rows: [
             { id: agentId, role: "Founder / CEO" }, { id: "66666666-6666-4666-8666-666666666666", role: "Research" },
             { id: "77777777-7777-4777-8777-777777777777", role: "Product" }, { id: "88888888-8888-4888-8888-888888888888", role: "Growth" },
@@ -38,7 +41,7 @@ function transactionalPool() {
           ] };
           if (sql.includes("INSERT INTO autonomy_runs")) return { rows: [{ id: runId, business_id: businessId, status: "running", trigger: "manual", created_at: "now" }] };
           if (sql.includes("INSERT INTO autonomy_tasks")) return { rows: [] };
-          if (sql.includes("SELECT t.id, t.run_id, t.business_id")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 0 }] };
+          if (sql.includes("SELECT t.id, t.run_id, t.business_id")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: { opportunities: [] }, prior_results: [], attempts: 0 }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'leased'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 1, lease_expires_at: "later" }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId }] };
           if (sql.includes("count(*)::int")) return { rows: [{ count: 0 }] };
