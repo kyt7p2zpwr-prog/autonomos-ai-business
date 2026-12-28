@@ -228,7 +228,7 @@ function renderRealNotifications(){
   const amount=Number.isFinite(Number(n.total_minor))?realMoney(n.total_minor):'';
   const date=n.created_at?new Date(n.created_at).toLocaleString('tr-TR'):'';
   const read=n.read_at?' · okundu':' · yeni';
-  const action=n.read_at?'':'<button onclick="markRealNotificationRead(\\''+esc(n.id)+'\\')">Okundu işaretle</button>';
+  const action=n.read_at?'':'<button data-notification-id="'+esc(n.id)+'" onclick="markRealNotificationRead(this.dataset.notificationId)">Okundu işaretle</button>';
   return '<div class="item" style="align-items:flex-start"><div class="item-main"><b>'+esc(n.title)+'</b><small>'+esc(n.message)+'</small><small>'+esc(date)+read+(amount?' · '+esc(amount):'')+'</small>'+action+'</div><span class="pill">'+esc(n.event_type)+'</span></div>';
  }).join('')||'<div class="empty">Henüz sipariş veya ödeme bildirimi yok.</div>';
 }
