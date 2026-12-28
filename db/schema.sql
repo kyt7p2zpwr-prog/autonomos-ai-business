@@ -148,3 +148,28 @@ CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_queue
  ON autonomy_tasks(status, created_at) WHERE status IN ('queued','leased');
 CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_run
  ON autonomy_tasks(run_id, created_at);
+
+
+-- Provenance-preserving public research evidence collected from curated official feeds.
+CREATE TABLE IF NOT EXISTS research_evidence (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ source_id TEXT NOT NULL,
+ source_name TEXT NOT NULL,
+ publisher TEXT NOT NULL,
+ source_kind TEXT NOT NULL,
+ title TEXT NOT NULL,
+ source_url TEXT NOT NULL,
+ published_at TIMESTAMPTZ,
+ observed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ excerpt TEXT NOT NULL DEFAULT '',
+ content_hash CHAR(64) NOT NULL,
+ metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ UNIQUE (business_id, content_hash),
+ CHECK (source_url ~ '^https://')
+);
+CREATE INDEX IF NOT EXISTS idx_research_evidence_business_observed
+ ON research_evidence(business_id, observed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_research_evidence_source
+ ON research_evidence(source_id, published_at DESC);
