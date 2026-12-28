@@ -109,3 +109,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_queue
  ON ai_worker_jobs(status, created_at) WHERE status IN ('queued','leased');
 CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_business
  ON ai_worker_jobs(business_id, created_at DESC);
+-- A verified provider payment may create at most one gross-revenue ledger entry per order.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_verified_payment_once
+ ON ledger_entries(order_id)
+ WHERE order_id IS NOT NULL AND entry_type = 'revenue' AND source = 'verified_payment';
