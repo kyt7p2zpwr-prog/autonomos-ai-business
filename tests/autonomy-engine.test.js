@@ -36,6 +36,7 @@ function transactionalPool() {
           if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", description: "Autonomous business", legal_status: "unregistered", status: "research" }] };
           if (sql.includes("FROM opportunities WHERE")) return { rows: [{ id: "opp-1", title: "Opportunity", problem: "Problem", target_customer: "SMB", evidence: [], estimated_cost_minor: 0, proposed_price_minor: 0, status: "research" }] };
           if (sql.includes("FROM products WHERE")) return { rows: [] };
+          if (sql.includes("FROM research_evidence")) return { rows: [{ id: "evidence-1", source_id: "ecb_press_releases", source_name: "ECB", publisher: "ECB", source_kind: "official_publication", title: "Rate decision", source_url: "https://www.ecb.europa.eu/press/pr/example.html", published_at: "2026-12-28T10:00:00Z", observed_at: "2026-12-28T12:00:00Z", excerpt: "Policy rate update" }] };
           if (sql.includes("SELECT count(*)::int AS order_count")) return { rows: [{ order_count: 0, paid_order_count: 0, fulfilled_order_count: 0, ledger_entry_count: 0 }] };
           if (sql.includes("FROM agents WHERE")) return { rows: [
             { id: agentId, role: "Founder / CEO" }, { id: "66666666-6666-4666-8666-666666666666", role: "Research" },
@@ -63,6 +64,10 @@ test("starts an idempotent six-role autonomous run without external side effects
   assert.equal(result.body.taskCount, 6);
   assert.equal(result.body.externalActionsPerformed, false);
   assert.equal(pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks")).length, 6);
+  const evidenceQuery = pool.calls.find(call => call.sql.includes("FROM research_evidence"));
+  assert.match(evidenceQuery.sql, /PARTITION BY source_id/);
+  const taskInput = JSON.parse(pool.calls.find(call => call.sql.includes("INSERT INTO autonomy_tasks")).params[6]);
+  assert.equal(taskInput.researchEvidence[0].id, "evidence-1");
 });
 
 test("rejects malformed business identifiers and missing idempotency keys", async () => {
