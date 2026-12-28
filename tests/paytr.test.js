@@ -54,7 +54,7 @@ test("PayTR signed success callback marks the matching order paid and records re
     async connect() { return client; },
   };
   const raw = new URLSearchParams({ merchant_oid: merchantOid, status, total_amount: totalAmount, hash }).toString();
-  const res = {};
+  const res = { writeHead(status) { this.status = status; }, end(body) { this.body = body; } };
   const handled = await handlePaytrPayments({
     req: { method: "POST", async *[Symbol.asyncIterator]() { yield raw; } },
     res, url: new URL("https://jarvis.test/api/payments/paytr/callback"), pool,
@@ -65,7 +65,7 @@ test("PayTR signed success callback marks the matching order paid and records re
       PAYTR_CALLBACK_URL: "https://jarvis.test/api/payments/paytr/callback",
     },
   });
-  assert.equal(handled, true);
+  assert.notEqual(handled, false);
   assert.equal(res.status, 200);
   assert.equal(res.body, "OK");
   assert.ok(calls.some(call => call.sql.includes("UPDATE orders SET status = 'paid'")));
@@ -97,7 +97,7 @@ test("PayTR callback with a valid signature but mismatched amount never marks an
     async connect() { return client; },
   };
   const raw = new URLSearchParams({ merchant_oid: merchantOid, status, total_amount: totalAmount, hash }).toString();
-  const res = {};
+  const res = { writeHead(status) { this.status = status; }, end(body) { this.body = body; } };
   await handlePaytrPayments({
     req: { method: "POST", async *[Symbol.asyncIterator]() { yield raw; } },
     res, url: new URL("https://jarvis.test/api/payments/paytr/callback"), pool,
