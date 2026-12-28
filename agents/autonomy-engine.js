@@ -42,7 +42,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       "SELECT id, role FROM agents WHERE business_id = $1 AND status = 'active' ORDER BY created_at ASC",
       [businessId],
     );
-    const [opportunities, products, operations] = await Promise.all([
+    const [opportunities, products, operations, researchEvidence] = await Promise.all([
       client.query(
         "SELECT id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor, status, created_at FROM opportunities WHERE business_id = $1 ORDER BY created_at DESC LIMIT 20",
         [businessId],
@@ -59,6 +59,13 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
           (SELECT count(*)::int FROM ledger_entries WHERE business_id = $1) AS ledger_entry_count`,
         [businessId],
       ),
+      client.query(
+        `SELECT id, source_id, source_name, publisher, source_kind, title, source_url,
+                published_at, observed_at, excerpt
+         FROM research_evidence WHERE business_id = $1
+         ORDER BY observed_at DESC, created_at DESC LIMIT 30`,
+        [businessId],
+      ),
     ]);
     const businessContext = {
       businessName: business.name,
@@ -68,6 +75,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       opportunities: opportunities.rows,
       products: products.rows,
       operations: operations.rows[0] || {},
+      researchEvidence: researchEvidence.rows,
     };
     const runResult = await client.query(
       "INSERT INTO autonomy_runs (business_id, status, trigger, idempotency_key, started_at) VALUES ($1, 'running', $2, $3, now()) RETURNING id, business_id, status, trigger, created_at",
