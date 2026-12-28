@@ -10,10 +10,10 @@ import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
-import { handleIyzicoPayments } from "./payments/iyzico-checkout.js";
+import { handleIyzicoPayments, isIyzicoConfigured } from "./payments/iyzico-checkout.js";
 import { createPaymentProviderRegistry } from "./payments/provider-registry.js";
-import { handleManualTransfer } from "./payments/manual-transfer.js";
-import { handlePaytrPayments } from "./payments/paytr.js";
+import { handleManualTransfer, isManualTransferConfigured } from "./payments/manual-transfer.js";
+import { handlePaytrPayments, isPaytrConfigured } from "./payments/paytr.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -89,7 +89,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
-      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), localWorkerConfigured: Boolean(aiWorkerToken), model: apiKey ? modelName : null });
+      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), localWorkerConfigured: Boolean(aiWorkerToken), model: apiKey ? modelName : null, paymentMethodsConfigured: { iyzico: isIyzicoConfigured(), paytr: isPaytrConfigured(), manualTransfer: isManualTransferConfigured() } });
     }
     if (req.method === "GET" && url.pathname === "/api/real/status") {
       if (!dbConfigured || !pool) return send(res, 200, { ok: true, databaseConfigured: false, databaseConnected: false, mode: "not_configured" });
