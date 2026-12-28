@@ -69,6 +69,8 @@ function callbackPage(message) {
   return `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JARVIS ödeme sonucu</title><body style="font:16px system-ui;background:#111;color:#eee;padding:40px"><main style="max-width:560px;margin:auto"><h1>JARVIS</h1><p>${message}</p><p>Bu pencereyi kapatıp sipariş durumunu kontrol edebilirsiniz.</p></main></body></html>`;
 }
 
+export function isIyzicoConfigured(env = process.env) { return config(env) !== null; }
+
 export async function handleIyzicoPayments({ req, res, url, pool, send, body, env = process.env }) {
   if (req.method === "POST" && url.pathname === "/api/real/payments/iyzico/checkout") {
     const settings = config(env);
