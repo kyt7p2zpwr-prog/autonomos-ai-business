@@ -97,7 +97,7 @@ test("public checkout records a server-priced order and renders manual transfer 
   assert.notEqual(handled, false);
   assert.equal(res.status, 200);
   assert.match(res.body, /JARVIS-ABCDEF123456/);
-  assert.match(res.body, /1\\.490,00/);
+  assert.match(res.body, /1\.490,00/);
   const orderInsert = calls.find(call => call.sql.includes("INSERT INTO orders"));
   assert.ok(orderInsert);
   assert.equal(orderInsert.params[3], 1);
