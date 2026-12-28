@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RESEARCH_FEEDS, WORLD_BANK_INDICATORS, parseResearchFeed, parseWorldBankIndicatorResponse, ingestPublicResearchFeeds, listResearchEvidence } from "../research/public-source-service.js";
+import { RESEARCH_FEEDS, WORLD_BANK_INDICATORS, parseResearchFeed, parseWorldBankIndicatorResponse, ingestPublicResearchSources, listResearchEvidence } from "../research/public-source-service.js";
 
 const feed = RESEARCH_FEEDS[0];
 const rss = `<?xml version="1.0"?>
@@ -89,7 +89,7 @@ test("ingests curated feeds idempotently and records an audit event", async () =
     return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
   };
   const fixedNow = () => new Date("2026-12-28T12:00:00.000Z");
-  const result = await ingestPublicResearchFeeds({
+  const result = await ingestPublicResearchSources({
     pool,
     businessId: "123e4567-e89b-42d3-a456-426614174000",
     fetchImpl,
@@ -105,7 +105,7 @@ test("ingests curated feeds idempotently and records an audit event", async () =
 test("does not fetch feeds for an unknown business", async () => {
   let fetchCount = 0;
   const pool = { async query() { return { rows: [] }; } };
-  const result = await ingestPublicResearchFeeds({
+  const result = await ingestPublicResearchSources({
     pool,
     businessId: "123e4567-e89b-42d3-a456-426614174000",
     fetchImpl: async () => { fetchCount += 1; throw new Error("should not run"); },
