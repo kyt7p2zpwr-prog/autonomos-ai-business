@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const taskPlan = [
-  ["market_research", "Pazar araştırması", "Yasal ve kamuya açık kaynaklarla müşteri problemlerini, talep sinyallerini ve rakipleri araştır. Her iddiayı kaynak ve gözlem tarihiyle ayır; kanıt uydurma."],
+  ["market_research", "Pazar araştırması", "Sağlanan kaynak kanıtlarını incele. Canlı web taraması yapmış gibi davranma. Kaynak yoksa bunu açıkça belirt; hedef müşteri, talep sinyalleri, rakipler ve aranması gereken doğrulama soruları için somut araştırma planı üret. Her iddiayı kaynak ve gözlem tarihiyle ayır; kanıt uydurma."],
   ["opportunity_validation", "Fırsat doğrulama", "Mevcut kanıtlardaki fırsatları kanıt kalitesi, erişilebilir müşteri, ödeme isteği, rekabet, maliyet ve yasal uygulanabilirlik açısından değerlendir."],
   ["product_planning", "Ürün ve teslimat planı", "En güçlü fırsat için düşük maliyetli, ölçülebilir bir dijital çıktı veya hizmet taslağı ve kabul testleri hazırla. Gerçekten üretildiğini iddia etme."],
   ["growth_planning", "Büyüme planı", "Spam, izinsiz toplu mesaj ve sahte etkileşim kullanmadan organik erişim ve izinli müşteri kazanımı planla. Harcama yapma."],
