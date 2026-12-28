@@ -92,6 +92,54 @@ export async function handleRealOperations({ req, res, url, pool, send, body }) 
     }
   }
 
+  const fulfillMatch = url.pathname.match(/^\/api\/real\/orders\/([0-9a-f-]{36})\/fulfill$/i);
+  if (req.method === "POST" && fulfillMatch) {
+    const orderId = fulfillMatch[1];
+    const input = await body(req);
+    const deliveryReference = typeof input.deliveryReference === "string" ? input.deliveryReference.trim().slice(0, 1000) : "";
+    if (input.confirmDelivered !== true || deliveryReference.length < 4) {
+      return send(res, 400, { error: "Teslimatın gerçekten tamamlandığı açıkça onaylanmalı ve teslimat notu veya bağlantısı girilmeli." });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query(
+        `SELECT o.id, o.business_id, o.status, b.workspace_id
+         FROM orders o JOIN businesses b ON b.id = o.business_id
+         WHERE o.id = $1 FOR UPDATE OF o`,
+        [orderId],
+      );
+      const order = found.rows[0];
+      if (!order) {
+        await client.query("ROLLBACK");
+        return send(res, 404, { error: "Sipariş bulunamadı." });
+      }
+      if (order.status !== "paid") {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Yalnızca ödemesi doğrulanmış siparişler teslim edildi olarak işaretlenebilir." });
+      }
+      const updated = await client.query(
+        "UPDATE orders SET status = 'fulfilled' WHERE id = $1 AND status = 'paid' RETURNING id, status",
+        [orderId],
+      );
+      if (!updated.rows[0]) {
+        await client.query("ROLLBACK");
+        return send(res, 409, { error: "Sipariş durumu değişti; teslimat kaydedilmedi." });
+      }
+      await client.query(
+        "INSERT INTO audit_events (workspace_id, business_id, actor_type, actor_id, event_type, details) VALUES ($1, $2, 'user', 'owner', 'order.fulfilled', $3::jsonb)",
+        [order.workspace_id, order.business_id, JSON.stringify({ orderId, deliveryReference, explicitConfirmation: true })],
+      );
+      await client.query("COMMIT");
+      return send(res, 200, { ok: true, order: updated.rows[0] });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   if (req.method === "GET" && url.pathname === "/api/real/orders") {
     const businessId = url.searchParams.get("businessId") || "";
     if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
