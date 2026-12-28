@@ -117,7 +117,6 @@ export async function listAutonomyTasks({ pool, businessId, runId = null }) {
     return { status: 400, body: { error: "Geçerli businessId/runId gerekli." } };
   }
   const values = [businessId];
-  const filter = runId ? " AND run_id = $2" : "";
   if (runId) values.push(runId);
   const result = await pool.query(
     `SELECT t.id, t.run_id, t.agent_id, t.task_type, t.title, t.status, t.result, t.attempts, t.last_error, t.created_at, t.updated_at,
