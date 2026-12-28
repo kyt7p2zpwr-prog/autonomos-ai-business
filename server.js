@@ -10,7 +10,7 @@ import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
-import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask } from "./agents/autonomy-engine.js";
+import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "./agents/autonomy-engine.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -202,6 +202,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/real/autonomy/tasks") {
       const result = await listAutonomyTasks({ pool, businessId: url.searchParams.get("businessId"), runId: url.searchParams.get("runId") || null });
+      return send(res, result.status, result.body);
+    }
+    const autonomyRunAction = url.pathname.match(/^\/api\/real\/autonomy\/runs\/([0-9a-f-]{36})\/(pause|resume)$/i);
+    if (req.method === "POST" && autonomyRunAction) {
+      const input = await body(req);
+      const action = autonomyRunAction[2] === "pause" ? pauseAutonomyRun : resumeAutonomyRun;
+      const result = await action({ pool, businessId: input.businessId, runId: autonomyRunAction[1] });
       return send(res, result.status, result.body);
     }
     if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
