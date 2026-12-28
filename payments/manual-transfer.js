@@ -17,6 +17,8 @@ function settings(env) {
   return { bankName, accountName, iban, currency };
 }
 
+export function isManualTransferConfigured(env = process.env) { return settings(env) !== null; }
+
 export async function handleManualTransfer({ req, res, url, pool, send, body, env = process.env }) {
   if (req.method === "POST" && url.pathname === "/api/real/payments/manual_transfer/checkout") {
     const config = settings(env);
