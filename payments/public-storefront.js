@@ -117,7 +117,7 @@ export async function handlePublicStorefront({
     const form = await readForm(req);
     const policy = policies(env);
     if (!policy) return html(res, "Satın alma kapalı", "<h1>Satın alma şu anda kapalı</h1><p class='notice'>Gizlilik bildirimi, satış koşulları ve iade politikası yapılandırılmadan sipariş alınamaz.</p>", 503);
-    if (form.get("policyAccepted") !== "on") return html(res, "Onay gerekli", "<h1>Onay gerekli</h1><p class='notice'>Sipariş için gizlilik bildirimi, satış koşulları ve iade politikasını kabul etmelisiniz.</p>", 400);
+    if (form.get("privacyAccepted") !== "on" || form.get("termsAccepted") !== "on") return html(res, "Onay gerekli", "<h1>Onay gerekli</h1><p class='notice'>Gizlilik bildirimi ve satış/iade koşulları için ayrı onay vermelisiniz.</p>", 400);
 
     const providerId = String(form.get("provider") || "");
     if (!checkoutMethods(env).includes(providerId)) {
@@ -271,7 +271,7 @@ export async function handlePublicStorefront({
   let checkout = "<div class='notice'>Satın alma şu anda kapalı. İşletme yasal olarak satışa açılmadan, hukuki belgeler tamamlanmadan ve ödeme yöntemi yapılandırılmadan sipariş alınmaz.</div>";
   if (saleReady && policy && methods.length) {
     const links = `<p class="links"><a href="${escapeHtml(policy.privacyUrl)}" target="_blank" rel="noopener">Gizlilik bildirimi</a><a href="${escapeHtml(policy.termsUrl)}" target="_blank" rel="noopener">Satış koşulları</a><a href="${escapeHtml(policy.refundUrl)}" target="_blank" rel="noopener">İade politikası</a></p>`;
-    const common = `<label>Ad soyad<input name="name" autocomplete="name" required maxlength="120"></label><label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Adet<input name="quantity" type="number" min="1" max="20" value="1" required></label><label><span><input type="checkbox" name="policyAccepted" required> Gizlilik bildirimini, satış koşullarını ve iade politikasını okudum ve kabul ediyorum.</span></label>${links}`;
+    const common = `<label>Ad soyad<input name="name" autocomplete="name" required maxlength="120"></label><label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Adet<input name="quantity" type="number" min="1" max="20" value="1" required></label><label><span><input type="checkbox" name="privacyAccepted" required> Gizlilik bildirimini okudum.</span></label><label><span><input type="checkbox" name="termsAccepted" required> Satış koşullarını ve iade politikasını kabul ediyorum.</span></label>${links}`;
     const transfer = methods.includes("manual_transfer")
       ? `<section class="method"><h2>Banka havalesi</h2><form method="post" action="/store/${productId}/checkout"><input type="hidden" name="provider" value="manual_transfer">${common}<button type="submit">Havale talimatı oluştur</button></form></section>`
       : "";
