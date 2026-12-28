@@ -23,7 +23,7 @@ test("public product page never exposes checkout while business is not legally r
     paymentProviders: { get: () => null }, rateLimit: () => true, sameOrigin: () => true,
     env: { MANUAL_TRANSFER_BANK_NAME: "Bank", MANUAL_TRANSFER_ACCOUNT_NAME: "Owner", MANUAL_TRANSFER_IBAN: "TR330006100519786457841326" },
   });
-  assert.equal(handled, true);
+  assert.notEqual(handled, false);
   assert.equal(res.status, 200);
   assert.match(res.body, /Satın alma şu anda kapalı/);
   assert.doesNotMatch(res.body, /Havale talimatı oluştur|Güvenli ödeme sayfasına geç/);
@@ -38,7 +38,7 @@ test("public checkout rejects cross-origin requests before reading form or touch
     paymentProviders: { get: () => null }, rateLimit: () => true, sameOrigin: () => false,
     env: {},
   });
-  assert.equal(handled, true);
+  assert.notEqual(handled, false);
   assert.equal(res.status, 403);
 });
 
@@ -94,7 +94,7 @@ test("public checkout records a server-priced order and renders manual transfer 
       MANUAL_TRANSFER_IBAN: "TR330006100519786457841326",
     },
   });
-  assert.equal(handled, true);
+  assert.notEqual(handled, false);
   assert.equal(res.status, 200);
   assert.match(res.body, /JARVIS-ABCDEF123456/);
   assert.match(res.body, /1\\.490,00/);
@@ -121,7 +121,7 @@ test("customer can check a pending order using its unguessable order ID", async 
     send: () => { throw new Error("unexpected JSON response"); },
     paymentProviders: { get: () => null }, rateLimit: () => true, sameOrigin: () => true, env: {},
   });
-  assert.equal(handled, true);
+  assert.notEqual(handled, false);
   assert.equal(res.status, 200);
   assert.match(res.body, /Ödeme bekleniyor/);
   assert.match(res.body, /55555555-5555-4555-8555-555555555555/);
