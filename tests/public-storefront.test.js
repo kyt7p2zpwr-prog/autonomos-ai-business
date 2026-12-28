@@ -75,7 +75,7 @@ test("public checkout records a server-priced order and renders manual transfer 
   };
   const body = new URLSearchParams({
     provider: "manual_transfer", name: "Test Buyer", email: "buyer@example.com",
-    quantity: "1", policyAccepted: "on",
+    quantity: "1", privacyAccepted: "on", termsAccepted: "on",
   }).toString();
   const handled = await handlePublicStorefront({
     req: {
