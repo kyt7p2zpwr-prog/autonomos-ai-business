@@ -6,7 +6,9 @@ import { handlePaytrPayments, createPaytrTokenSignature, verifyPaytrCallbackHash
 test("PayTR token signature follows the provider HMAC-SHA256 format", () => {
   const args = { merchantId: "12345", userIp: "203.0.113.10", merchantOid: "JARVISABC123", email: "buyer@example.com", paymentAmount: "149000", userBasket: "W10=", noInstallment: "1", maxInstallment: "0", currency: "TL", testMode: "1", merchantKey: "merchant-key", merchantSalt: "merchant-salt" };
   const signature = createPaytrTokenSignature(args);
-  assert.equal(typeof signature, "string"); assert.ok(signature.length > 20);
+  const source = args.merchantId + args.userIp + args.merchantOid + args.email + args.paymentAmount + args.userBasket + args.noInstallment + args.maxInstallment + args.currency + args.testMode + args.merchantSalt;
+  const expected = createHmac("sha256", args.merchantKey).update(source).digest("base64");
+  assert.equal(signature, expected);
 });
 
 test("PayTR callback signature verifies the exact signed fields and rejects tampering", () => {
