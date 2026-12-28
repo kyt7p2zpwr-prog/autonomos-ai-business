@@ -28,6 +28,16 @@ Optional model provider (not needed for database functions):
 - `AI_MODEL`: model identifier (default `gpt-4o-mini`).
 - `PORT`: hosting platform supplied port.
 
+Optional local AI worker:
+- `AI_WORKER_TOKEN`: a separately generated random secret of at least 32 characters. Set the same value in the gateway service and the trusted local worker environment. Never commit it or put it in browser code.
+- `JARVIS_API_URL`: the HTTPS gateway URL, set only on the local worker.
+- `OLLAMA_BASE_URL`: local Ollama URL (default `http://127.0.0.1:11434`).
+- `OLLAMA_MODEL`: locally installed Ollama model (default `qwen2.5:3b`).
+- `JARVIS_WORKER_ID`: stable worker identifier (default `windows-local-01`).
+- `JARVIS_POLL_MS`: worker polling interval in milliseconds (default `4000`).
+
+The local worker is optional and must run on a trusted machine with Ollama available. It is not a hosted always-on worker; when the machine is off or disconnected, queued jobs wait. Do not configure paid services or add a new hosting resource without an explicit budget decision.
+
 No AI calls occur until a provider key is explicitly configured. Paid model use, advertising, purchases, external messages and legal commitments remain approval-gated.
 
 ## Database setup
@@ -82,4 +92,12 @@ For a local database, set `DATABASE_URL` then run `npm run db:migrate`.
 
 ## Truthful release criteria
 
-The platform is not a live operating business until it demonstrates a source-backed opportunity, a published purchasable product, a real customer order, a signed and verified payment event, fulfilment, reconciled fees/refunds/expenses/net proceeds, and a complete audit trail. Until then, describe records as research, draft, prototype or pending—not sales, cash or profit.
+JARVIS is an autonomous business-creation and operations platform, not primarily an online store. A production-ready autonomous company must demonstrate:
+- Evidence-backed market research with source URLs, observation timestamps, and explicit confidence/unknowns.
+- Agent coordination with durable tasks, dependencies, retries, audit history, and measurable outcomes.
+- A strategy loop that compares predictions with observed outcomes and updates plans without fabricating results.
+- Real-world execution adapters with least-privilege credentials, jurisdiction-aware policy checks, idempotency, rate limits, and approval gates for spending, external messages, contracts, account creation, and other consequential actions.
+- Verified financial records for any real receipts, expenses, refunds, fees, and net proceeds; virtual simulation balances must remain separate.
+- A tested pause/stop control, failure recovery, monitoring, and an operator-visible activity log.
+
+A product storefront or payment provider may be used as one optional revenue channel, but neither is a prerequisite nor the definition of JARVIS. Until the relevant evidence exists, describe outcomes as research, plans, prototypes, pending actions, or simulated values—not completed real-world work, revenue, cash, or profit.
