@@ -23,6 +23,13 @@ export const RESEARCH_FEEDS = Object.freeze([
   },
 ]);
 
+
+export const WORLD_BANK_INDICATORS = Object.freeze([
+  { id: "worldbank_gdp", code: "NY.GDP.MKTP.CD", label: "GDP (current US$)", unit: "US$" },
+  { id: "worldbank_population", code: "SP.POP.TOTL", label: "Population, total", unit: "people" },
+  { id: "worldbank_internet_use", code: "IT.NET.USER.ZS", label: "Individuals using the Internet", unit: "% of population" },
+]);
+
 function decodeXml(value) {
   return String(value || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -104,6 +111,69 @@ export function parseResearchFeed(xml, feed) {
   }).slice(0, 40);
 }
 
+
+export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl) {
+  if (!Array.isArray(payload) || !Array.isArray(payload[1])) {
+    throw new Error("World Bank API returned an unexpected response.");
+  }
+  return payload[1].map(row => {
+    const value = Number(row?.value);
+    const countryCode = String(row?.countryiso3code || "").toUpperCase();
+    const year = String(row?.date || "");
+    if (!Number.isFinite(value) || !/^[A-Z]{3}$/.test(countryCode) || !/^\\d{4}$/.test(year) || !row?.country?.value) {
+      return null;
+    }
+    const sourceName = "World Bank — " + indicator.label;
+    const contentHash = createHash("sha256")
+      .update([indicator.id, countryCode, year, String(value)].join("\\n"))
+      .digest("hex");
+    return {
+      sourceId: indicator.id,
+      sourceName,
+      publisher: "World Bank",
+      sourceKind: "official_macro_indicator",
+      title: row.country.value + " — " + indicator.label + " (" + year + ")",
+      sourceUrl,
+      publishedAt: null,
+      excerpt: row.country.value + ": " + indicator.label + " = " +
+        value.toLocaleString("en-US") + " " + indicator.unit + " (" + year + ").",
+      contentHash,
+      metadata: {
+        indicatorCode: indicator.code,
+        indicatorName: indicator.label,
+        unit: indicator.unit,
+        countryCode,
+        observationYear: year,
+        value,
+      },
+    };
+  }).filter(Boolean).slice(0, 300);
+}
+
+async function fetchWorldBankIndicator(indicator, fetchImpl) {
+  const url = new URL("https://api.worldbank.org/v2/country/all/indicator/" + indicator.code);
+  url.searchParams.set("format", "json");
+  url.searchParams.set("mrnev", "1");
+  url.searchParams.set("per_page", "300");
+  const response = await fetchImpl(url.toString(), {
+    method: "GET",
+    headers: {
+      accept: "application/json",
+      "user-agent": "JARVIS-AI-Business-Research/1.0 (+https://github.com/kyt7p2zpwr-prog/autonomos-ai-business)",
+    },
+    signal: AbortSignal.timeout(10_000),
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error("World Bank returned HTTP " + response.status);
+  const declaredLength = Number(response.headers.get("content-length") || 0);
+  if (declaredLength > 2_000_000) throw new Error("World Bank response exceeded the size limit.");
+  const payload = await response.json();
+  return {
+    sourceUrl: url.toString(),
+    items: parseWorldBankIndicatorResponse(payload, indicator, url.toString()),
+  };
+}
+
 async function fetchFeed(feed, fetchImpl) {
   const response = await fetchImpl(feed.url, {
     method: "GET",
@@ -155,6 +225,33 @@ export async function ingestPublicResearchFeeds({ pool, businessId, fetchImpl = 
       sourceResults.push({ sourceId: feed.id, fetched: items.length, inserted: sourceInserted, status: "ok" });
     } catch (error) {
       sourceResults.push({ sourceId: feed.id, status: "error", error: String(error.message || "Source unavailable").slice(0, 180) });
+    }
+  }
+
+  for (const indicator of WORLD_BANK_INDICATORS) {
+    try {
+      const { sourceUrl, items } = await fetchWorldBankIndicator(indicator, fetchImpl);
+      let sourceInserted = 0;
+      for (const item of items) {
+        const inserted = await pool.query(
+          `INSERT INTO research_evidence
+             (business_id, source_id, source_name, publisher, source_kind, title, source_url,
+              published_at, observed_at, excerpt, content_hash, metadata)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+           ON CONFLICT (business_id, content_hash) DO NOTHING
+           RETURNING id`,
+          [
+            businessId, item.sourceId, item.sourceName, item.publisher, item.sourceKind,
+            item.title, item.sourceUrl, item.publishedAt, now().toISOString(), item.excerpt,
+            item.contentHash, JSON.stringify(item.metadata),
+          ],
+        );
+        sourceInserted += inserted.rowCount || 0;
+      }
+      insertedCount += sourceInserted;
+      sourceResults.push({ sourceId: indicator.id, fetched: items.length, inserted: sourceInserted, status: "ok" });
+    } catch (error) {
+      sourceResults.push({ sourceId: indicator.id, status: "error", error: String(error.message || "Source unavailable").slice(0, 180) });
     }
   }
 
