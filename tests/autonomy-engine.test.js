@@ -88,6 +88,15 @@ test("completes only a task with the matching active lease", async () => {
   assert.ok(pool.calls.some(call => call.sql.includes("autonomy.task.completed")));
 });
 
+
+test("marks a run failed when any task failed, even if other tasks completed", async () => {
+  const pool = transactionalPool();
+  await completeAutonomyTask({ pool, taskId, leaseToken, result: { content: "Analysis finished.", model: "local-ollama" } });
+  const finalize = pool.calls.find(call => call.sql.includes("UPDATE autonomy_runs SET status = CASE"));
+  assert.ok(finalize);
+  assert.ok(finalize.sql.indexOf("status = 'failed'") < finalize.sql.indexOf("status = 'completed'"));
+});
+
 test("pauses a running cycle and releases active task leases", async () => {
   const pool = transactionalPool();
   const result = await pauseAutonomyRun({ pool, businessId, runId });
