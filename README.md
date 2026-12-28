@@ -57,6 +57,15 @@ All `/api/real/*` endpoints except the status endpoint require the signed browse
 
 Money is stored as integer minor units (kuruş). Product and opportunity IDs are checked against their business association. An order remains pending/unpaid until a payment provider confirms it. No checkout URL, payment capture, fulfilment, or revenue posting is implemented by these endpoints. Public product details are viewable, but no purchase can be completed yet. Customer records require an explicit consent flag and auditable metadata (source, purpose, server timestamp, notice version) and are scoped to the business workspace. The API metadata is not, by itself, proof of legally valid consent.
 
+## Autonomous agent orchestration (initial implementation)
+
+- `POST /api/real/autonomy/runs` starts an idempotent six-role operating cycle for a business. Supply `businessId`, an 8-160 character `idempotencyKey`, and optionally `trigger` (`manual`, `scheduled`, or `system`).
+- `GET /api/real/autonomy/tasks?businessId=...` lists task state; optionally filter by `runId`.
+- The local worker polls `/api/worker/autonomy/next` and submits analysis to `/api/worker/autonomy/complete`. These endpoints require the separately configured `AI_WORKER_TOKEN`.
+- Each cycle creates six distinct tasks: market research, opportunity validation, product planning, growth planning, sales analysis, and finance/compliance review. Tasks use bounded 120-second leases, retry expired leases at most three times, and are auditable.
+- The worker produces analysis only. It does not publish, message customers, spend money, sign contracts, register companies, or claim revenue. External execution adapters and policy enforcement remain a separate unfinished stage.
+- A cycle is started explicitly through the authenticated owner API; recurring scheduling is not yet enabled.
+
 ## Existing AI endpoints
 
 - `GET /api/health`: gateway health and AI-key presence (no secrets).
