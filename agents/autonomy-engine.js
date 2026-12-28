@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const taskPlan = [
-  ["market_research", "Pazar araştırması", "Sağlanan kaynak kanıtlarını incele. Canlı web taraması yapmış gibi davranma. Kaynak yoksa bunu açıkça belirt; hedef müşteri, talep sinyalleri, rakipler ve aranması gereken doğrulama soruları için somut araştırma planı üret. Her iddiayı kaynak ve gözlem tarihiyle ayır; kanıt uydurma."],
-  ["opportunity_validation", "Fırsat doğrulama", "Mevcut kanıtlardaki fırsatları kanıt kalitesi, erişilebilir müşteri, ödeme isteği, rekabet, maliyet ve yasal uygulanabilirlik açısından değerlendir."],
-  ["product_planning", "Ürün ve teslimat planı", "En güçlü fırsat için düşük maliyetli, ölçülebilir bir dijital çıktı veya hizmet taslağı ve kabul testleri hazırla. Gerçekten üretildiğini iddia etme."],
-  ["growth_planning", "Büyüme planı", "Spam, izinsiz toplu mesaj ve sahte etkileşim kullanmadan organik erişim ve izinli müşteri kazanımı planla. Harcama yapma."],
-  ["sales_analysis", "Gelir modeli analizi", "Gelir seçeneklerini, müşteri değerini, fiyatlama varsayımlarını ve satış engellerini analiz et. Gerçek müşteri veya satış uydurma."],
-  ["finance_compliance_review", "Finans ve uyum denetimi", "Bütçe, nakit riski, vergi/tüketici yükümlülükleri ve ülke bazlı belirsizlikleri işaretle. Şirket kurma, ödeme veya sözleşme işlemi yapma."],
+  ["market_research", "Pazar araştırması", "Şirket profilini, hedef coğrafyayı, fırsat kayıtlarını ve sağlanan kaynak kanıtlarını incele. Canlı web taraması yapmış gibi davranma. Kaynak yoksa bunu açıkça belirt; hedef müşteri, talep sinyalleri, alternatif çözümler, rakipler ve doğrulanması gereken sorular için somut araştırma planı üret. Her iddiayı kaynak ve gözlem tarihiyle ayır; kanıt uydurma."],
+  ["opportunity_validation", "Fırsat doğrulama", "Fırsatları kanıt kalitesi, erişilebilir pazar, gerçek ödeme isteği, rekabet, başlangıç maliyeti, zaman ve yasal uygulanabilirlik açısından karşılaştır. E-ticaret veya ürün satışı varsayma; ürün, hizmet, yazılım/API, içerik, lisanslama, abonelik, komisyon/affiliate, pazar yeri, B2B ortaklık ve diğer yasal gelir modellerini kanıta göre değerlendir."],
+  ["product_planning", "İş modeli ve teslimat planı", "En güçlü fırsat için en düşük maliyetli, ölçülebilir ve yasal deneyi veya teslim edilebilir iş varlığını tasarla. Yazılım/API, dijital varlık, içerik, lisans, hizmet, ortaklık veya ürün olabilir; fiziksel ürün ya da klasik e-ticaret varsayma. Kapsam, maliyet, başarı ölçütü ve kabul testlerini tanımla; gerçekten üretildiğini veya yayımlandığını iddia etme."],
+  ["growth_planning", "Büyüme planı", "Seçilen iş modeline uygun organik keşif, SEO, faydalı içerik, topluluklar, dizinler, ortaklıklar ve izinli bire bir erişim kanallarını karşılaştır. Spam, izinsiz toplu mesaj, sahte etkileşim veya yanıltıcı reklam kullanma. Harcama yapma; maliyet ve beklenen KPI varsayımlarını belirt."],
+  ["sales_analysis", "Gelir modeli analizi", "Doğrudan satışla sınırlı kalma: abonelik, kullanım bazlı ücret, lisans, komisyon, affiliate, reklam, içerik geliri, ortaklık ve B2B gelir modellerini karşılaştır. Birim ekonomi, fiyatlama, edinim maliyeti, net gelir ve doğrulama deneyini hesapla. Varsayımları gerçek müşteri, sipariş veya gelir gibi sunma."],
+  ["finance_compliance_review", "Finans ve uyum denetimi", "Bütçe, nakit riski, vergi, tüketici, veri koruma, fikri mülkiyet ve hedef ülke bazlı yükümlülükleri değerlendir. Şirketin resmî olarak kurulduğunu varsayma. Şirket kurma, ödeme, sözleşme veya hukuki taahhüt işlemi yapma; belirsiz mevzuat konularını açıkça işaretle."],
 ];
 
 export async function startAutonomyRun({ pool, businessId, trigger = "manual", idempotencyKey }) {
@@ -78,6 +78,12 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       businessStatus: business.status,
       legalStatus: business.legal_status,
       description: business.description,
+      operatingPrinciples: {
+        objective: "Build a lawful, sustainable company that pursues verifiable real-world net income; do not default to conventional e-commerce or product storefronts.",
+        revenueModels: ["software_or_api", "digital_assets", "content", "licensing", "subscription", "services", "affiliate_or_commission", "marketplace", "advertising", "partnerships", "other_legal_models"],
+        costPolicy: "Prefer free or low-cost experiments. Do not spend money, subscribe, create accounts, sign contracts, or send external messages without explicit authorization.",
+        truthPolicy: "Separate sourced facts, assumptions, forecasts, simulated values, and verified real-world outcomes. Virtual money is never real revenue or expense.",
+      },
       opportunities: opportunities.rows,
       products: products.rows,
       operations: operations.rows[0] || {},
