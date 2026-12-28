@@ -60,6 +60,40 @@ function checkoutMethods(env) {
   ];
 }
 
+async function handleOrderStatus({ req, res, url, pool, send }) {
+  const match = url.pathname.match(/^\/order\/([0-9a-f-]{36})$/i);
+  if (!match) return false;
+  if (req.method !== "GET") return send(res, 405, { error: "Method not allowed." });
+  const orderId = match[1];
+  if (!UUID.test(orderId)) return send(res, 404, { error: "Sipariş bulunamadı." });
+  const result = await pool.query(
+    `SELECT o.id, o.status, o.total_minor, o.currency, o.quantity, o.created_at,
+            p.name AS product_name, b.name AS business_name
+     FROM orders o JOIN products p ON p.id = o.product_id
+     JOIN businesses b ON b.id = o.business_id
+     WHERE o.id = $1`,
+    [orderId],
+  );
+  const order = result.rows[0];
+  if (!order) return html(res, "Sipariş bulunamadı", "<h1>Sipariş bulunamadı</h1>", 404);
+  const statuses = {
+    pending: ["Ödeme bekleniyor", "Ödeme sağlayıcısı veya banka doğrulaması henüz tamamlanmadı."],
+    paid: ["Ödeme alındı", "Ödeme doğrulandı. Sipariş teslimat sürecine alınabilir."],
+    fulfilled: ["Teslim edildi", "Sipariş tamamlandı."],
+    refunded: ["İade edildi", "Sipariş için iade kaydı oluşturuldu."],
+    cancelled: ["İptal edildi", "Sipariş iptal edildi."],
+    failed: ["Ödeme başarısız", "Ödeme tamamlanmadı. İşletme ile iletişime geçebilirsiniz."],
+  };
+  const [label, explanation] = statuses[order.status] || ["Durum kontrol ediliyor", "Sipariş durumu doğrulanıyor."];
+  const amount = (Number(order.total_minor) / 100).toLocaleString("tr-TR", {
+    style: "currency", currency: order.currency || "TRY",
+  });
+  return html(
+    res, "Sipariş durumu",
+    `<h1>${escapeHtml(label)}</h1><p class="muted">${escapeHtml(order.business_name)}</p><p><strong>Sipariş:</strong> ${escapeHtml(order.id)}</p><p><strong>Ürün:</strong> ${escapeHtml(order.product_name)}</p><p><strong>Adet:</strong> ${escapeHtml(order.quantity)}</p><p class="price">${escapeHtml(amount)}</p><p class="notice">${escapeHtml(explanation)}</p>`,
+  );
+}
+
 export async function handlePublicStorefront({
   req, res, url, pool, send, paymentProviders, rateLimit, sameOrigin, env = process.env,
 }) {
@@ -212,12 +246,12 @@ export async function handlePublicStorefront({
     if (providerId === "manual_transfer") {
       const data = capture.payload;
       const formatted = (Number(data.amountMinor) / 100).toLocaleString("tr-TR", { style: "currency", currency: data.currency });
-      return html(res, "Havale talimatı", `<h1>Havale talimatı</h1><p class="muted">Sipariş: ${escapeHtml(order.id)}</p><p class="price">${escapeHtml(formatted)}</p><p><strong>Banka:</strong> ${escapeHtml(data.bankName)}</p><p><strong>Hesap sahibi:</strong> ${escapeHtml(data.accountName)}</p><p><strong>IBAN:</strong> ${escapeHtml(data.iban)}</p><p><strong>Açıklama / Referans:</strong> ${escapeHtml(data.reference)}</p><p class="notice">${escapeHtml(data.instruction)}</p><p class="small">Ödeme, banka hareketi işletme yöneticisi tarafından kontrol edilene kadar beklemede kalır.</p>`);
+      return html(res, "Havale talimatı", `<h1>Havale talimatı</h1><p class="muted">Sipariş: ${escapeHtml(order.id)}</p><p class="price">${escapeHtml(formatted)}</p><p><strong>Banka:</strong> ${escapeHtml(data.bankName)}</p><p><strong>Hesap sahibi:</strong> ${escapeHtml(data.accountName)}</p><p><strong>IBAN:</strong> ${escapeHtml(data.iban)}</p><p><strong>Açıklama / Referans:</strong> ${escapeHtml(data.reference)}</p><p class="notice">${escapeHtml(data.instruction)}</p><p class="small">Ödeme, banka hareketi işletme yöneticisi tarafından kontrol edilene kadar beklemede kalır.</p><p><a href="/order/${escapeHtml(order.id)}">Sipariş durumunu kontrol et</a></p>`);
     }
 
     const iframeUrl = String(capture.payload.iframeUrl || "");
     if (providerId === "paytr" && iframeUrl.startsWith("https://www.paytr.com/odeme/guvenli/")) {
-      return html(res, "PayTR güvenli ödeme", `<h1>Güvenli ödeme</h1><p class="muted">Sipariş: ${escapeHtml(order.id)}</p><iframe title="PayTR güvenli ödeme" src="${escapeHtml(iframeUrl)}" allow="payment"></iframe><p class="small">Ödeme sonucu PayTR sunucu bildirimiyle doğrulanır. Bu sayfaya dönüş tek başına ödeme kanıtı değildir.</p>`, 200, true);
+      return html(res, "PayTR güvenli ödeme", `<h1>Güvenli ödeme</h1><p class="muted">Sipariş: ${escapeHtml(order.id)}</p><iframe title="PayTR güvenli ödeme" src="${escapeHtml(iframeUrl)}" allow="payment"></iframe><p class="small">Ödeme sonucu PayTR sunucu bildirimiyle doğrulanır. Bu sayfaya dönüş tek başına ödeme kanıtı değildir.</p><p><a href="/order/${escapeHtml(order.id)}">Sipariş durumunu kontrol et</a></p>`, 200, true);
     }
 
     return html(res, "Ödeme başlatılamadı", "<h1>Ödeme yönlendirmesi doğrulanamadı.</h1>", 502);
