@@ -1,0 +1,185 @@
+import { randomUUID } from "node:crypto";
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const taskPlan = [
+  ["market_research", "Pazar araştırması", "Yasal ve kamuya açık kaynaklarla müşteri problemlerini, talep sinyallerini ve rakipleri araştır. Her iddiayı kaynak ve gözlem tarihiyle ayır; kanıt uydurma."],
+  ["opportunity_validation", "Fırsat doğrulama", "Mevcut kanıtlardaki fırsatları kanıt kalitesi, erişilebilir müşteri, ödeme isteği, rekabet, maliyet ve yasal uygulanabilirlik açısından değerlendir."],
+  ["product_planning", "Ürün ve teslimat planı", "En güçlü fırsat için düşük maliyetli, ölçülebilir bir dijital çıktı veya hizmet taslağı ve kabul testleri hazırla. Gerçekten üretildiğini iddia etme."],
+  ["growth_planning", "Büyüme planı", "Spam, izinsiz toplu mesaj ve sahte etkileşim kullanmadan organik erişim ve izinli müşteri kazanımı planla. Harcama yapma."],
+  ["sales_analysis", "Gelir modeli analizi", "Gelir seçeneklerini, müşteri değerini, fiyatlama varsayımlarını ve satış engellerini analiz et. Gerçek müşteri veya satış uydurma."],
+  ["finance_compliance_review", "Finans ve uyum denetimi", "Bütçe, nakit riski, vergi/tüketici yükümlülükleri ve ülke bazlı belirsizlikleri işaretle. Şirket kurma, ödeme veya sözleşme işlemi yapma."],
+];
+
+export async function startAutonomyRun({ pool, businessId, trigger = "manual", idempotencyKey }) {
+  if (!uuidPattern.test(String(businessId || ""))) return { status: 400, body: { error: "Geçerli businessId gerekli." } };
+  if (!["manual", "scheduled", "system"].includes(trigger)) return { status: 400, body: { error: "Geçersiz tetikleyici." } };
+  const key = typeof idempotencyKey === "string" && idempotencyKey.trim().length >= 8 && idempotencyKey.length <= 160
+    ? idempotencyKey.trim() : null;
+  if (!key) return { status: 400, body: { error: "8-160 karakterlik idempotencyKey gerekli." } };
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query("SELECT id, business_id, status, created_at FROM autonomy_runs WHERE idempotency_key = $1", [key]);
+    if (existing.rows[0]) {
+      await client.query("COMMIT");
+      return { status: 200, body: { ok: true, run: existing.rows[0], reused: true } };
+    }
+    const businessResult = await client.query(
+      "SELECT id, workspace_id, name, status FROM businesses WHERE id = $1 FOR UPDATE",
+      [businessId],
+    );
+    const business = businessResult.rows[0];
+    if (!business) {
+      await client.query("ROLLBACK");
+      return { status: 404, body: { error: "Şirket bulunamadı." } };
+    }
+    if (business.status === "paused" || business.status === "closed") {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Duraklatılmış veya kapatılmış şirket için otonom döngü başlatılamaz." } };
+    }
+    const agents = await client.query(
+      "SELECT id, role FROM agents WHERE business_id = $1 AND status = 'active' ORDER BY created_at ASC",
+      [businessId],
+    );
+    const runResult = await client.query(
+      "INSERT INTO autonomy_runs (business_id, status, trigger, idempotency_key, started_at) VALUES ($1, 'running', $2, $3, now()) RETURNING id, business_id, status, trigger, created_at",
+      [businessId, trigger, key],
+    );
+    const run = runResult.rows[0];
+    const agentFor = role => agents.rows.find(agent => {
+      const normalized = agent.role.toLowerCase();
+      return role === "market_research" ? normalized.includes("research")
+        : role === "opportunity_validation" ? normalized.includes("ceo") || normalized.includes("founder")
+        : role === "product_planning" ? normalized.includes("product")
+        : role === "growth_planning" ? normalized.includes("growth") || normalized.includes("pazarlama")
+        : role === "sales_analysis" ? normalized.includes("sales") || normalized.includes("satış")
+        : normalized.includes("finance") || normalized.includes("compliance");
+    }) || agents.rows[0];
+    for (const [taskType, title, instructions] of taskPlan) {
+      const agent = agentFor(taskType);
+      await client.query(
+        `INSERT INTO autonomy_tasks
+          (run_id, business_id, agent_id, task_type, title, instructions, input, idempotency_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+        [run.id, businessId, agent?.id || null, taskType, title, instructions,
+          JSON.stringify({ businessName: business.name, businessStatus: business.status }),
+          `${key}:${taskType}`],
+      );
+    }
+    await client.query(
+      "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1, $2, 'system', 'autonomy.run.started', $3::jsonb)",
+      [business.workspace_id, businessId, JSON.stringify({ runId: run.id, taskCount: taskPlan.length, trigger })],
+    );
+    await client.query("COMMIT");
+    return { status: 201, body: { ok: true, run, taskCount: taskPlan.length, reused: false, externalActionsPerformed: false } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      const existing = await pool.query("SELECT id, business_id, status, created_at FROM autonomy_runs WHERE idempotency_key = $1", [key]);
+      if (existing.rows[0]) return { status: 200, body: { ok: true, run: existing.rows[0], reused: true } };
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function listAutonomyTasks({ pool, businessId, runId = null }) {
+  if (!uuidPattern.test(String(businessId || "")) || (runId && !uuidPattern.test(String(runId)))) {
+    return { status: 400, body: { error: "Geçerli businessId/runId gerekli." } };
+  }
+  const values = [businessId];
+  const filter = runId ? " AND run_id = $2" : "";
+  if (runId) values.push(runId);
+  const result = await pool.query(
+    `SELECT id, run_id, agent_id, task_type, title, status, result, attempts, last_error, created_at, updated_at
+     FROM autonomy_tasks WHERE business_id = $1${filter} ORDER BY created_at DESC LIMIT 200`,
+    values,
+  );
+  return { status: 200, body: { ok: true, tasks: result.rows } };
+}
+
+export async function claimAutonomyTask({ pool, workerId }) {
+  if (typeof workerId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(workerId)) {
+    return { status: 400, body: { error: "Geçerli workerId gerekli." } };
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "UPDATE autonomy_tasks SET status = 'queued', lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts < 3",
+    );
+    await client.query(
+      "UPDATE autonomy_tasks SET status = 'failed', last_error = COALESCE(last_error, 'lease_expired_retry_limit'), lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3",
+    );
+    const found = await client.query(
+      `SELECT t.id, t.run_id, t.business_id, t.agent_id, t.task_type, t.title, t.instructions, t.input, t.attempts
+       FROM autonomy_tasks t JOIN autonomy_runs r ON r.id = t.run_id
+       WHERE t.status = 'queued' AND r.status = 'running'
+       ORDER BY t.created_at ASC LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,
+    );
+    const task = found.rows[0];
+    if (!task) {
+      await client.query("COMMIT");
+      return { status: 200, body: { ok: true, task: null } };
+    }
+    const leaseToken = randomUUID();
+    const updated = await client.query(
+      "UPDATE autonomy_tasks SET status = 'leased', lease_token = $2, lease_owner = $3, lease_expires_at = now() + interval '120 seconds', attempts = attempts + 1, updated_at = now() WHERE id = $1 RETURNING id, run_id, business_id, agent_id, task_type, title, instructions, input, attempts, lease_expires_at",
+      [task.id, leaseToken, workerId],
+    );
+    await client.query("COMMIT");
+    return { status: 200, body: { ok: true, task: { ...updated.rows[0], leaseToken } } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function completeAutonomyTask({ pool, taskId, leaseToken, result }) {
+  if (!uuidPattern.test(String(taskId || "")) || !uuidPattern.test(String(leaseToken || ""))) {
+    return { status: 400, body: { error: "Geçerli taskId ve leaseToken gerekli." } };
+  }
+  if (!result || typeof result.content !== "string" || result.content.trim().length < 2 || result.content.length > 24000) {
+    return { status: 400, body: { error: "Görev sonucu geçersiz." } };
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const updated = await client.query(
+      `UPDATE autonomy_tasks SET status = 'completed', result = $3::jsonb,
+         lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
+       WHERE id = $1 AND lease_token = $2 AND status = 'leased' AND lease_expires_at > now()
+       RETURNING id, run_id, business_id`,
+      [taskId, leaseToken, JSON.stringify({ content: result.content.trim(), model: String(result.model || "unknown").slice(0, 100), completedAt: new Date().toISOString() })],
+    );
+    if (!updated.rows[0]) {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Görev kiralaması geçersiz veya süresi dolmuş." } };
+    }
+    const remaining = await client.query(
+      "SELECT count(*)::int AS count FROM autonomy_tasks WHERE run_id = $1 AND status NOT IN ('completed','failed','blocked')",
+      [updated.rows[0].run_id],
+    );
+    if (remaining.rows[0].count === 0) {
+      await client.query(
+        "UPDATE autonomy_runs SET status = CASE WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'completed') THEN 'completed' ELSE 'failed' END, finished_at = now() WHERE id = $1 AND status = 'running'",
+        [updated.rows[0].run_id],
+      );
+    }
+    await client.query(
+      "INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details) VALUES ($1, 'agent', $2, 'autonomy.task.completed', $3::jsonb)",
+      [updated.rows[0].business_id, taskId, JSON.stringify({ taskId, runId: updated.rows[0].run_id, model: String(result.model || "unknown").slice(0, 100), externalActionsPerformed: false })],
+    );
+    await client.query("COMMIT");
+    return { status: 200, body: { ok: true, task: updated.rows[0], externalActionsPerformed: false } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
