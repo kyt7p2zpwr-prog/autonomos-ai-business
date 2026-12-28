@@ -88,3 +88,8 @@ Configure these Render environment variables only after the merchant account is 
 - `IYZICO_CALLBACK_URL`: public HTTPS URL ending in `/api/payments/iyzico/callback`.
 
 Authenticated owner endpoint: `POST /api/real/payments/iyzico/checkout` with an existing pending order ID and buyer/billing details. Public provider callback: `POST /api/payments/iyzico/callback`. A product must already be published and the order must be pending. This adapter currently supports TRY and virtual/digital basket items only. No live payment is possible until iyzico approves the merchant and valid credentials are configured. Sandbox tests must be completed before switching the base URL to production.
+
+
+## Payment provider architecture
+
+Payment routes are dispatched through a provider registry rather than hard-wired into the HTTP server. Each adapter owns its provider-specific checkout and callback verification; the core server routes `/api/real/payments/:provider/checkout` and `/api/payments/:provider/callback`. An unknown provider fails closed and cannot mark an order paid. iyzico is currently the first adapter, not a platform dependency. Additional adapters (for example PayTR, Stripe where commercially available, or a manually reviewed bank-transfer workflow) can be registered independently without changing order, customer, or ledger APIs. An adapter is not considered live merely because it exists: merchant approval, credentials, sandbox verification, legal readiness, and reconciliation are separate release gates.
