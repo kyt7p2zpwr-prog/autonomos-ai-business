@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "db:migrate": "node db/migrate.js",
-    "test": "node --check server.js && node --check payments/provider-registry.js && node --check payments/iyzico-checkout.js && node --check ai/local-worker-service.js && node --check workers/local-ollama-worker.mjs && node --check db/client.js && node --check db/migrate.js && node --check routes/real-operations.js && node --test tests/real-operations.test.js tests/ai-inference-client.test.js tests/real-agent-proposals.test.js tests/proposal-approval-service.test.js tests/session-auth.test.js tests/local-worker-service.test.js tests/iyzico-checkout.test.js tests/payment-provider-registry.test.js && node --check scripts/check-html.mjs && node scripts/check-html.mjs"
+    "test": "node --check server.js && node --check payments/provider-registry.js && node --check payments/manual-transfer.js && node --check payments/iyzico-checkout.js && node --check ai/local-worker-service.js && node --check workers/local-ollama-worker.mjs && node --check db/client.js && node --check db/migrate.js && node --check routes/real-operations.js && node --test tests/real-operations.test.js tests/ai-inference-client.test.js tests/real-agent-proposals.test.js tests/proposal-approval-service.test.js tests/session-auth.test.js tests/local-worker-service.test.js tests/iyzico-checkout.test.js tests/payment-provider-registry.test.js tests/manual-transfer.test.js && node --check scripts/check-html.mjs && node scripts/check-html.mjs"
   },
   "engines": {
     "node": ">=20"
