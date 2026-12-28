@@ -198,8 +198,10 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       [updated.rows[0].run_id],
     );
     if (remaining.rows[0].count === 0) {
+      // A run is successful only when every task completed. Mixed completed/failed
+      // outcomes must remain visibly failed rather than being reported as success.
       await client.query(
-        "UPDATE autonomy_runs SET status = CASE WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'completed') THEN 'completed' ELSE 'failed' END, finished_at = now() WHERE id = $1 AND status = 'running'",
+        "UPDATE autonomy_runs SET status = CASE WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'failed') THEN 'failed' WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'completed') THEN 'completed' ELSE 'failed' END, finished_at = now() WHERE id = $1 AND status = 'running'",
         [updated.rows[0].run_id],
       );
     }
