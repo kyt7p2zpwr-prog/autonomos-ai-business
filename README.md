@@ -93,3 +93,8 @@ Authenticated owner endpoint: `POST /api/real/payments/iyzico/checkout` with an 
 ## Payment provider architecture
 
 Payment routes are dispatched through a provider registry rather than hard-wired into the HTTP server. Each adapter owns its provider-specific checkout and callback verification; the core server routes `/api/real/payments/:provider/checkout` and `/api/payments/:provider/callback`. An unknown provider fails closed and cannot mark an order paid. iyzico is currently the first adapter, not a platform dependency. Additional adapters (for example PayTR, Stripe where commercially available, or a manually reviewed bank-transfer workflow) can be registered independently without changing order, customer, or ledger APIs. An adapter is not considered live merely because it exists: merchant approval, credentials, sandbox verification, legal readiness, and reconciliation are separate release gates.
+
+
+## Manual bank transfer fallback
+
+A separate `manual_transfer` adapter is available without an online payment gateway. It stays disabled until `MANUAL_TRANSFER_BANK_NAME`, `MANUAL_TRANSFER_ACCOUNT_NAME`, `MANUAL_TRANSFER_IBAN`, and (optionally) `MANUAL_TRANSFER_CURRENCY` are configured as server environment variables. It creates a unique payment reference but never marks an order paid automatically. Only an authenticated owner confirmation after checking the actual bank statement can reconcile the transfer; the confirmation writes a verified payment event, one idempotent gross-revenue ledger entry, and an audit event. It is not a substitute for public checkout, legal readiness, or customer-facing bank-transfer instructions.
