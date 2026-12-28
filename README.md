@@ -115,3 +115,6 @@ Required public policy environment variables:
 - `PUBLIC_REFUND_POLICY_URL`
 
 Customer orders use the server-side product price, are created as pending/unpaid, and store consent evidence against the current privacy notice version. Terms and refund-policy versions are recorded in the order audit event. A customer can check an order at `/order/:orderId`; the UUID is an unguessable lookup token, and the page reveals no buyer contact details. The checkout requires same-origin POSTs and rate limiting. A provider callback—not a browser redirect—must confirm a card payment. Manual transfers remain pending until an authenticated owner confirms the actual bank statement. No product or business is published automatically by this code.
+
+
+The owner dashboard's order list displays the manual-transfer reference and provides an explicit reconciliation action. The action is available only for pending manual-transfer orders and requires the owner to confirm that the full amount and reference were checked against the actual bank statement. The order status page at `/order/:orderId` shows the customer only the order state and product/amount details, not buyer contact data.
