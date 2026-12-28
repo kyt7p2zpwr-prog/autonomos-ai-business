@@ -106,3 +106,23 @@ test("public checkout records a server-priced order and renders manual transfer 
   assert.ok(calls.some(call => call.sql.includes("INSERT INTO customers")));
   assert.ok(calls.some(call => call.sql.includes("public_order.created")));
 });
+
+test("customer can check a pending order using its unguessable order ID", async () => {
+  const res = response();
+  const handled = await handlePublicStorefront({
+    req: { method: "GET" },
+    res,
+    url: new URL("https://jarvis.test/order/55555555-5555-4555-8555-555555555555"),
+    pool: { query: async () => ({ rows: [{
+      id: "55555555-5555-4555-8555-555555555555", status: "pending",
+      total_minor: "149000", currency: "TRY", quantity: 1,
+      product_name: "Dijital içerik planı", business_name: "JARVIS",
+    }] }) },
+    send: () => { throw new Error("unexpected JSON response"); },
+    paymentProviders: { get: () => null }, rateLimit: () => true, sameOrigin: () => true, env: {},
+  });
+  assert.equal(handled, true);
+  assert.equal(res.status, 200);
+  assert.match(res.body, /Ödeme bekleniyor/);
+  assert.match(res.body, /55555555-5555-4555-8555-555555555555/);
+});
