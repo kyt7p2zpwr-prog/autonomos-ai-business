@@ -193,7 +193,7 @@ async function fetchFeed(feed, fetchImpl) {
   return parseResearchFeed(xml, feed);
 }
 
-export async function ingestPublicResearchFeeds({ pool, businessId, fetchImpl = fetch, now = () => new Date() }) {
+export async function ingestPublicResearchSources({ pool, businessId, fetchImpl = fetch, now = () => new Date() }) {
   if (!uuidPattern.test(String(businessId || ""))) {
     return { status: 400, body: { error: "Geçerli businessId gerekli." } };
   }
@@ -267,7 +267,7 @@ export async function ingestPublicResearchFeeds({ pool, businessId, fetchImpl = 
       insertedCount,
       observedAt: now().toISOString(),
       sources: sourceResults,
-      note: "Yalnızca izin listesinde bulunan resmi kamu kaynaklarının başlık ve kısa özetleri alındı. Bu kayıtlar tek başına pazar talebini veya gelir potansiyelini kanıtlamaz.",
+      note: "Yalnızca sabit izin listesindeki resmî kamu kaynakları ve makro göstergeler alındı. Bunlar tek başına pazar talebini veya gelir potansiyelini kanıtlamaz.",
     },
   };
 }
