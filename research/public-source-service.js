@@ -193,6 +193,41 @@ async function fetchFeed(feed, fetchImpl) {
   return parseResearchFeed(xml, feed);
 }
 
+async function insertEvidenceBatch({ pool, businessId, items, now, metadataFor }) {
+  if (!items.length) return 0;
+  const rows = items.map(item => ({
+    source_id: item.sourceId,
+    source_name: item.sourceName,
+    publisher: item.publisher,
+    source_kind: item.sourceKind,
+    title: item.title,
+    source_url: item.sourceUrl,
+    published_at: item.publishedAt,
+    observed_at: now().toISOString(),
+    excerpt: item.excerpt,
+    content_hash: item.contentHash,
+    metadata: metadataFor(item),
+  }));
+  const result = await pool.query(
+    `INSERT INTO research_evidence
+       (business_id, source_id, source_name, publisher, source_kind, title, source_url,
+        published_at, observed_at, excerpt, content_hash, metadata)
+     SELECT $1, evidence_item.source_id, evidence_item.source_name, evidence_item.publisher,
+            evidence_item.source_kind, evidence_item.title, evidence_item.source_url,
+            evidence_item.published_at, evidence_item.observed_at, evidence_item.excerpt,
+            evidence_item.content_hash, evidence_item.metadata
+     FROM jsonb_to_recordset($2::jsonb) AS evidence_item(
+       source_id TEXT, source_name TEXT, publisher TEXT, source_kind TEXT, title TEXT,
+       source_url TEXT, published_at TIMESTAMPTZ, observed_at TIMESTAMPTZ, excerpt TEXT,
+       content_hash TEXT, metadata JSONB
+     )
+     ON CONFLICT (business_id, content_hash) DO NOTHING
+     RETURNING id`,
+    [businessId, JSON.stringify(rows)],
+  );
+  return result.rowCount || 0;
+}
+
 export async function ingestPublicResearchSources({ pool, businessId, fetchImpl = fetch, now = () => new Date() }) {
   if (!uuidPattern.test(String(businessId || ""))) {
     return { status: 400, body: { error: "Geçerli businessId gerekli." } };
@@ -200,64 +235,48 @@ export async function ingestPublicResearchSources({ pool, businessId, fetchImpl 
   const business = await pool.query("SELECT id, workspace_id FROM businesses WHERE id = $1", [businessId]);
   if (!business.rows[0]) return { status: 404, body: { error: "Şirket bulunamadı." } };
 
+  const fetchJobs = [
+    ...RESEARCH_FEEDS.map(async feed => {
+      try {
+        return { sourceId: feed.id, items: await fetchFeed(feed, fetchImpl), metadataFor: () => ({ ingestion: "curated_rss", feedUrl: feed.url }) };
+      } catch (error) {
+        return { sourceId: feed.id, error };
+      }
+    }),
+    ...WORLD_BANK_INDICATORS.map(async indicator => {
+      try {
+        const { items } = await fetchWorldBankIndicator(indicator, fetchImpl);
+        return { sourceId: indicator.id, items, metadataFor: item => item.metadata };
+      } catch (error) {
+        return { sourceId: indicator.id, error };
+      }
+    }),
+  ];
+  const fetchedSources = await Promise.all(fetchJobs);
   const sourceResults = [];
   let insertedCount = 0;
-  for (const feed of RESEARCH_FEEDS) {
-    try {
-      const items = await fetchFeed(feed, fetchImpl);
-      let sourceInserted = 0;
-      for (const item of items) {
-        const inserted = await pool.query(
-          `INSERT INTO research_evidence
-             (business_id, source_id, source_name, publisher, source_kind, title, source_url,
-              published_at, observed_at, excerpt, content_hash, metadata)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
-           ON CONFLICT (business_id, content_hash) DO NOTHING
-           RETURNING id`,
-          [
-            businessId, item.sourceId, item.sourceName, item.publisher, item.sourceKind,
-            item.title, item.sourceUrl, item.publishedAt, now().toISOString(), item.excerpt,
-            item.contentHash, JSON.stringify({ ingestion: "curated_rss", feedUrl: feed.url }),
-          ],
-        );
-        sourceInserted += inserted.rowCount || 0;
-      }
-      insertedCount += sourceInserted;
-      sourceResults.push({ sourceId: feed.id, fetched: items.length, inserted: sourceInserted, status: "ok" });
-    } catch (error) {
-      sourceResults.push({ sourceId: feed.id, status: "error", error: String(error.message || "Source unavailable").slice(0, 180) });
+  for (const source of fetchedSources) {
+    if (source.error) {
+      sourceResults.push({ sourceId: source.sourceId, status: "error", error: String(source.error.message || "Source unavailable").slice(0, 180) });
+      continue;
     }
-  }
-
-  for (const indicator of WORLD_BANK_INDICATORS) {
     try {
-      const { sourceUrl, items } = await fetchWorldBankIndicator(indicator, fetchImpl);
-      let sourceInserted = 0;
-      for (const item of items) {
-        const inserted = await pool.query(
-          `INSERT INTO research_evidence
-             (business_id, source_id, source_name, publisher, source_kind, title, source_url,
-              published_at, observed_at, excerpt, content_hash, metadata)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
-           ON CONFLICT (business_id, content_hash) DO NOTHING
-           RETURNING id`,
-          [
-            businessId, item.sourceId, item.sourceName, item.publisher, item.sourceKind,
-            item.title, item.sourceUrl, item.publishedAt, now().toISOString(), item.excerpt,
-            item.contentHash, JSON.stringify(item.metadata),
-          ],
-        );
-        sourceInserted += inserted.rowCount || 0;
-      }
+      const sourceInserted = await insertEvidenceBatch({
+        pool,
+        businessId,
+        items: source.items,
+        now,
+        metadataFor: source.metadataFor,
+      });
       insertedCount += sourceInserted;
-      sourceResults.push({ sourceId: indicator.id, fetched: items.length, inserted: sourceInserted, status: "ok" });
+      sourceResults.push({ sourceId: source.sourceId, fetched: source.items.length, inserted: sourceInserted, status: "ok" });
     } catch (error) {
-      sourceResults.push({ sourceId: indicator.id, status: "error", error: String(error.message || "Source unavailable").slice(0, 180) });
+      sourceResults.push({ sourceId: source.sourceId, status: "error", error: String(error.message || "Evidence persistence failed").slice(0, 180) });
     }
   }
 
   await pool.query(
-    "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1,$2,'system','research.feeds.ingested',$3::jsonb)",
+    "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1,$2,'system','research.sources.ingested',$3::jsonb)",
     [business.rows[0].workspace_id, businessId, JSON.stringify({ insertedCount, sourceResults })],
   );
   return {
@@ -270,6 +289,35 @@ export async function ingestPublicResearchSources({ pool, businessId, fetchImpl 
       note: "Yalnızca sabit izin listesindeki resmî kamu kaynakları ve makro göstergeler alındı. Bunlar tek başına pazar talebini veya gelir potansiyelini kanıtlamaz.",
     },
   };
+}
+
+export async function refreshResearchEvidenceIfStale({
+  pool,
+  businessId,
+  fetchImpl = fetch,
+  now = () => new Date(),
+  maxAgeMs = 6 * 60 * 60 * 1000,
+}) {
+  if (!uuidPattern.test(String(businessId || ""))) {
+    return { status: 400, body: { error: "Geçerli businessId gerekli." } };
+  }
+  const latest = await pool.query(
+    "SELECT MAX(observed_at) AS latest_observed_at FROM research_evidence WHERE business_id = $1",
+    [businessId],
+  );
+  const latestAt = latest.rows[0]?.latest_observed_at ? new Date(latest.rows[0].latest_observed_at) : null;
+  const ageMs = latestAt && Number.isFinite(latestAt.getTime())
+    ? Math.max(0, now().getTime() - latestAt.getTime())
+    : Number.POSITIVE_INFINITY;
+  if (ageMs < maxAgeMs) {
+    return {
+      status: 200,
+      body: { ok: true, refreshed: false, lastObservedAt: latestAt.toISOString(), reason: "Evidence is still fresh." },
+    };
+  }
+  const result = await ingestPublicResearchSources({ pool, businessId, fetchImpl, now });
+  const refreshed = Boolean(result.body?.sources?.some(source => source.status === "ok"));
+  return { ...result, body: { ...result.body, refreshed, refreshAttempted: true } };
 }
 
 export async function listResearchEvidence({ pool, businessId, limit = 100 }) {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RESEARCH_FEEDS, WORLD_BANK_INDICATORS, parseResearchFeed, parseWorldBankIndicatorResponse, ingestPublicResearchSources, listResearchEvidence } from "../research/public-source-service.js";
+import { RESEARCH_FEEDS, WORLD_BANK_INDICATORS, parseResearchFeed, parseWorldBankIndicatorResponse, ingestPublicResearchSources, refreshResearchEvidenceIfStale, listResearchEvidence } from "../research/public-source-service.js";
 
 const feed = RESEARCH_FEEDS[0];
 const rss = `<?xml version="1.0"?>
@@ -99,7 +99,8 @@ test("ingests curated feeds idempotently and records an audit event", async () =
   assert.equal(result.body.insertedCount, 5);
   assert.equal(fetchCalls.length, 5);
   assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).length, 5);
-  assert.equal(calls.some(call => call.sql.includes("research.feeds.ingested")), true);
+  assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).every(call => call.sql.includes("jsonb_to_recordset")), true);
+  assert.equal(calls.some(call => call.sql.includes("research.sources.ingested")), true);
 });
 
 test("does not fetch feeds for an unknown business", async () => {
@@ -111,6 +112,24 @@ test("does not fetch feeds for an unknown business", async () => {
     fetchImpl: async () => { fetchCount += 1; throw new Error("should not run"); },
   });
   assert.equal(result.status, 404);
+  assert.equal(fetchCount, 0);
+});
+
+test("skips public source refresh while evidence is younger than the freshness window", async () => {
+  let fetchCount = 0;
+  const pool = {
+    async query() {
+      return { rows: [{ latest_observed_at: "2026-12-28T11:00:00.000Z" }] };
+    },
+  };
+  const result = await refreshResearchEvidenceIfStale({
+    pool,
+    businessId: "123e4567-e89b-42d3-a456-426614174000",
+    fetchImpl: async () => { fetchCount += 1; throw new Error("should not fetch fresh evidence"); },
+    now: () => new Date("2026-12-28T12:00:00.000Z"),
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.refreshed, false);
   assert.equal(fetchCount, 0);
 });
 

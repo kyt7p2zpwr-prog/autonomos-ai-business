@@ -7,6 +7,7 @@ import { pool, dbConfigured } from "./db/client.js";
 import { safeEqual, createSessionCookie, validSession, isAuthorizedRequest } from "./auth/session.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { handleRealOperations } from "./routes/real-operations.js";
+import { refreshResearchEvidenceIfStale } from "./research/public-source-service.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
@@ -197,7 +198,18 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/real/autonomy/runs") {
       const input = await body(req);
+      let researchRefresh = null;
+      try {
+        researchRefresh = await refreshResearchEvidenceIfStale({ pool, businessId: input.businessId });
+      } catch (error) {
+        console.warn("Public research refresh skipped; continuing with stored evidence:", error.message);
+        researchRefresh = {
+          status: 503,
+          body: { ok: false, refreshed: false, error: "Public research refresh failed; existing evidence will be used." },
+        };
+      }
       const result = await startAutonomyRun({ pool, businessId: input.businessId, trigger: input.trigger || "manual", idempotencyKey: input.idempotencyKey });
+      if (result.body && result.status < 400) result.body.researchRefresh = researchRefresh?.body || null;
       return send(res, result.status, result.body);
     }
     if (req.method === "GET" && url.pathname === "/api/real/autonomy/tasks") {
