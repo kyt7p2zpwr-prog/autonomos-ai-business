@@ -11,6 +11,7 @@ import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
 import { handleIyzicoPayments } from "./payments/iyzico-checkout.js";
+import { createPaymentProviderRegistry } from "./payments/provider-registry.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -27,6 +28,7 @@ const databaseReady = dbConfigured
     })
   : Promise.resolve(false);
 const maxBody = 48_000;
+const paymentProviders = createPaymentProviderRegistry([{ id: "iyzico", handle: handleIyzicoPayments }]);
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
 const systemPrompt = `Sen JARVIS! simülasyonundaki bir şirketin karar ajanısın. Sadece verilen sanal şirket verileriyle çalışırsın. Gerçek dünyada işlem yaptığını iddia etme; dışarıya mesaj gönderme, ödeme yapma, hesap açma veya gerçek para hareketi önerme. Bir ekonomik simülasyonda ölçülü, tutarlı ve uygulanabilir karar ver. Yalnızca geçerli JSON döndür: {"decision":"...","reasoning":"...","action":{"type":"price|marketing|product|strategy","value":number,"note":"..."},"risk":"low|medium|high","kpi":"..."}. marketing value 0-100 sanal birim olmalı; karar ve note içinde uygulanacak miktar tam olarak bu value ile aynı olmalı. Gerçek para harcandığını iddia etme..`;
@@ -178,7 +180,7 @@ const server = http.createServer(async (req, res) => {
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
     }
-    const paymentHandled = await handleIyzicoPayments({ req, res, url, pool, send, body });
+    const paymentHandled = await paymentProviders.dispatch({ req, res, url, pool, send, body });
     if (paymentHandled !== false) return;
     if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
       const businessId = url.searchParams.get("businessId") || "";
