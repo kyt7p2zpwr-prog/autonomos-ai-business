@@ -77,10 +77,10 @@ The free-first research connector reads two curated official public feeds and th
 The connector does not accept arbitrary URLs. It uses fixed HTTPS endpoints and indicator codes, rejects redirects, limits response size and request time, and validates feed item links against their publisher hosts. It stores title, publisher, source URL, publication time when supplied, observation time, a short cleaned excerpt, source type, and a content hash. World Bank records also retain country code, indicator code, observation year, unit, and numeric value. Duplicate items for the same business are ignored. Full feed/article bodies are not copied.
 
 Authenticated endpoints:
-- `POST /api/real/research/ingest` with `businessId`: fetches the curated feeds and stores new evidence.
+- `POST /api/real/research/ingest` with `businessId`: fetches the curated public sources and stores new evidence.
 - `GET /api/real/research/evidence?businessId=...`: lists evidence with provenance.
 
-The latest 30 evidence records are passed into the next autonomy cycle as source material. Agents must distinguish source facts from hypotheses and explicitly state when evidence is insufficient. Official publication notices and macroeconomic indicators provide market context, not proof of customer demand, willingness to pay, or revenue. World Bank observations are period-based and may be older than the ingestion time. The connector is manually triggered; no paid search API or always-on scheduler is enabled.
+The next autonomy cycle receives up to six recent records per source (maximum 30), preventing one high-volume indicator from crowding out the other publishers. Agents must distinguish source facts from hypotheses and explicitly state when evidence is insufficient. Official publication notices and macroeconomic indicators provide market context, not proof of customer demand, willingness to pay, or revenue. World Bank observations are period-based and may be older than the ingestion time. The connector is manually triggered; no paid search API or always-on scheduler is enabled.
 
 Source documentation:
 - Eurostat describes its statistical REST APIs as free programmatic access: https://ec.europa.eu/eurostat/en/web/user-guides/data-browser/api-data-access/api-introduction
