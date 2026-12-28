@@ -117,7 +117,8 @@ export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl) {
     throw new Error("World Bank API returned an unexpected response.");
   }
   return payload[1].map(row => {
-    const value = Number(row?.value);
+    if (row?.value === null || row?.value === undefined || row?.value === "") return null;
+    const value = Number(row.value);
     const countryCode = String(row?.countryiso3code || "").toUpperCase();
     const year = String(row?.date || "");
     if (!Number.isFinite(value) || !/^[A-Z]{3}$/.test(countryCode) || !/^\d{4}$/.test(year) || !row?.country?.value) {
