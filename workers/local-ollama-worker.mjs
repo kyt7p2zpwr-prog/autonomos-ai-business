@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 const apiBase = (process.env.JARVIS_API_URL || "").replace(/\/$/, "");
-const workerToken = process.env.JARVIS_AI_WORKER_TOKEN || "";
+const workerToken = process.env.AI_WORKER_TOKEN || "";
 const ollamaBase = (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/$/, "");
 const model = process.env.OLLAMA_MODEL || "qwen2.5:3b";
 const workerId = process.env.JARVIS_WORKER_ID || "windows-local-01";
@@ -11,7 +11,7 @@ if (!apiBase || !/^https:\/\//i.test(apiBase)) {
   throw new Error("JARVIS_API_URL must be the HTTPS Render service URL.");
 }
 if (workerToken.length < 32) {
-  throw new Error("JARVIS_AI_WORKER_TOKEN must be a separately configured secret (at least 32 characters).");
+  throw new Error("AI_WORKER_TOKEN must be a separately configured secret (at least 32 characters).");
 }
 
 async function request(url, payload) {
@@ -54,38 +54,60 @@ async function runInference(messages) {
 }
 
 console.log(`JARVIS local worker started: ${workerId}; model: ${model}`);
-console.log("Worker only generates proposal drafts. It cannot execute external actions.");
+console.log("Worker generates proposal drafts and autonomy analyses only. It cannot execute external actions.");
 
 while (true) {
   try {
-    const response = await request(`${apiBase}/api/worker/next`, { workerId });
-    const job = response.job;
-    if (!job) {
-      await sleep(pollMs);
+    // Core autonomous work is prioritized over legacy storefront proposal jobs.
+    const autonomyResponse = await request(`${apiBase}/api/worker/autonomy/next`, { workerId });
+    const task = autonomyResponse.task;
+    if (task) {
+      console.log(`Claimed autonomy task ${task.id}: ${task.title} (attempt ${task.attempts})`);
+      try {
+        const messages = [
+          { role: "system", content: `You are a cautious autonomous business agent. ${task.instructions} Use only supplied context. Never claim live web research unless source material is supplied. When evidence is missing, state that explicitly and provide concrete research queries and a verification plan. Return a concise, structured analysis with assumptions, evidence gaps, recommended next steps, risks, and measurable success criteria. Do not claim actions, customer contact, publication, payments, or revenue occurred. Never request secrets or bypass approval.` },
+          { role: "user", content: JSON.stringify({
+            taskType: task.task_type,
+            title: task.title,
+            business: task.input,
+            priorAgentFindings: task.prior_results || [],
+          }) },
+        ];
+        const content = await runInference(messages);
+        await request(`${apiBase}/api/worker/autonomy/complete`, {
+          taskId: task.id, leaseToken: task.leaseToken, result: { content, model },
+        });
+        console.log(`Completed autonomy task ${task.id}; no external action was performed.`);
+      } catch (error) {
+        console.error(`Autonomy task ${task.id} failed:`, error.message);
+        // The lease expires and the server retries it up to the configured attempt limit.
+      }
       continue;
     }
-    console.log(`Claimed job ${job.id} (attempt ${job.attempts})`);
-    try {
-      const content = await runInference(job.payload?.messages);
-      const completed = await request(`${apiBase}/api/worker/complete`, {
-        jobId: job.id,
-        businessId: job.business_id,
-        leaseToken: job.leaseToken,
-        result: { content, model },
-      });
-      console.log(`Completed job ${job.id}; proposal persisted: ${Boolean(completed.proposal?.id)}`);
-    } catch (error) {
-      console.error(`Job ${job.id} failed:`, error.message);
+
+    const response = await request(`${apiBase}/api/worker/next`, { workerId });
+    const job = response.job;
+    if (job) {
+      console.log(`Claimed legacy proposal job ${job.id} (attempt ${job.attempts})`);
       try {
-        await request(`${apiBase}/api/worker/fail`, {
-          jobId: job.id,
-          leaseToken: job.leaseToken,
-          error: error.message,
+        const content = await runInference(job.payload?.messages);
+        const completed = await request(`${apiBase}/api/worker/complete`, {
+          jobId: job.id, businessId: job.business_id, leaseToken: job.leaseToken,
+          result: { content, model },
         });
-      } catch (reportError) {
-        console.error("Could not report worker failure; lease will expire automatically:", reportError.message);
+        console.log(`Completed proposal job ${job.id}; proposal persisted: ${Boolean(completed.proposal?.id)}`);
+      } catch (error) {
+        console.error(`Proposal job ${job.id} failed:`, error.message);
+        try {
+          await request(`${apiBase}/api/worker/fail`, { jobId: job.id, leaseToken: job.leaseToken, error: error.message });
+        } catch (reportError) {
+          console.error("Could not report proposal failure; lease will expire automatically:", reportError.message);
+        }
       }
+      continue;
     }
+
+    await sleep(pollMs);
   } catch (error) {
     console.error("Worker poll failed:", error.message);
     await sleep(Math.max(pollMs, 8000));

@@ -109,3 +109,42 @@ CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_queue
  ON ai_worker_jobs(status, created_at) WHERE status IN ('queued','leased');
 CREATE INDEX IF NOT EXISTS idx_ai_worker_jobs_business
  ON ai_worker_jobs(business_id, created_at DESC);
+
+
+-- Durable autonomous operating cycles. Tasks are plans until a separately
+-- authorized executor performs an external action.
+CREATE TABLE IF NOT EXISTS autonomy_runs (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','completed','failed','paused')),
+ trigger TEXT NOT NULL DEFAULT 'manual' CHECK (trigger IN ('manual','scheduled','system')),
+ idempotency_key TEXT NOT NULL UNIQUE,
+ summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+ started_at TIMESTAMPTZ,
+ finished_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS autonomy_tasks (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ run_id UUID NOT NULL REFERENCES autonomy_runs(id) ON DELETE CASCADE,
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ agent_id UUID REFERENCES agents(id) ON DELETE SET NULL,
+ task_type TEXT NOT NULL CHECK (task_type IN ('market_research','opportunity_validation','product_planning','growth_planning','sales_analysis','finance_compliance_review')),
+ title TEXT NOT NULL,
+ instructions TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','leased','completed','failed','blocked')),
+ input JSONB NOT NULL DEFAULT '{}'::jsonb,
+ result JSONB,
+ attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+ lease_token UUID,
+ lease_owner TEXT,
+ lease_expires_at TIMESTAMPTZ,
+ last_error TEXT,
+ idempotency_key TEXT NOT NULL UNIQUE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_queue
+ ON autonomy_tasks(status, created_at) WHERE status IN ('queued','leased');
+CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_run
+ ON autonomy_tasks(run_id, created_at);
