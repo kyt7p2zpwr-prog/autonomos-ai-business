@@ -10,6 +10,7 @@ import { handleRealOperations } from "./routes/real-operations.js";
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
+import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask } from "./agents/autonomy-engine.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -124,6 +125,23 @@ const server = http.createServer(async (req, res) => {
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#101116;color:#f5f1e8;font:16px system-ui,sans-serif}.card{width:min(100%,680px);padding:32px;border:1px solid #37343a;border-radius:18px;background:#191a21}.brand{color:#d9b979;letter-spacing:.14em;font-weight:800}h1{font-size:clamp(25px,5vw,38px);margin:28px 0 8px}.business{color:#b7ad9b}.description{line-height:1.7;white-space:pre-wrap;margin:24px 0}.price{font-size:30px;color:#e4c98e;font-weight:800}.notice{margin-top:24px;padding:14px;border-left:3px solid #d9b979;background:#25232a;color:#ddd4c4;line-height:1.5;font-size:14px}
 </style></head><body><main class="card"><div class="brand">JARVIS! · ÜRÜN</div><h1>${escapeHtml(product.name)}</h1><div class="business">${escapeHtml(product.business_name)}</div><p class="description">${escapeHtml(product.description)}</p><div class="price">${escapeHtml(price)}</div><div class="notice">Bu ürün sayfası yayındadır. Güvenli ödeme altyapısı henüz bağlanmadığı için şu anda satın alma veya ödeme alınması mümkün değildir.</div></main></body></html>`);
     }
+    if (url.pathname.startsWith("/api/worker/autonomy/")) {
+      const bearer = req.headers.authorization || "";
+      if (!aiWorkerToken || !safeEqual(bearer, `Bearer ${aiWorkerToken}`)) return send(res, 401, { error: "Autonomy worker authentication failed." });
+      if (req.method !== "POST") return send(res, 405, { error: "Method not allowed." });
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Database is not ready." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Worker rate limit reached." });
+      const input = await body(req);
+      if (url.pathname === "/api/worker/autonomy/next") {
+        const result = await claimAutonomyTask({ pool, workerId: input.workerId });
+        return send(res, result.status, result.body);
+      }
+      if (url.pathname === "/api/worker/autonomy/complete") {
+        const result = await completeAutonomyTask({ pool, taskId: input.taskId, leaseToken: input.leaseToken, result: input.result });
+        return send(res, result.status, result.body);
+      }
+      return send(res, 404, { error: "Autonomy worker endpoint not found." });
+    }
     if (url.pathname.startsWith("/api/worker/")) {
       const bearer = req.headers.authorization || "";
       if (!aiWorkerToken || !safeEqual(bearer, `Bearer ${aiWorkerToken}`)) return send(res, 401, { error: "Local AI worker authentication failed." });
@@ -176,6 +194,15 @@ const server = http.createServer(async (req, res) => {
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
       if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/autonomy/runs") {
+      const input = await body(req);
+      const result = await startAutonomyRun({ pool, businessId: input.businessId, trigger: input.trigger || "manual", idempotencyKey: input.idempotencyKey });
+      return send(res, result.status, result.body);
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/autonomy/tasks") {
+      const result = await listAutonomyTasks({ pool, businessId: url.searchParams.get("businessId"), runId: url.searchParams.get("runId") || null });
+      return send(res, result.status, result.body);
     }
     if (req.method === "GET" && url.pathname === "/api/real/agent/proposals") {
       const businessId = url.searchParams.get("businessId") || "";
