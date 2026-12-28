@@ -66,8 +66,13 @@ test("starts an idempotent six-role autonomous run without external side effects
   assert.equal(pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks")).length, 6);
   const evidenceQuery = pool.calls.find(call => call.sql.includes("FROM research_evidence"));
   assert.match(evidenceQuery.sql, /PARTITION BY source_id/);
-  const taskInput = JSON.parse(pool.calls.find(call => call.sql.includes("INSERT INTO autonomy_tasks")).params[6]);
+  const taskCalls = pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks"));
+  const taskInput = JSON.parse(taskCalls[0].params[6]);
   assert.equal(taskInput.researchEvidence[0].id, "evidence-1");
+  assert.match(taskInput.operatingPrinciples.objective, /do not default to conventional e-commerce/);
+  assert.match(taskInput.operatingPrinciples.truthPolicy, /Virtual money is never real revenue/);
+  assert.ok(taskInput.operatingPrinciples.revenueModels.includes("affiliate_or_commission"));
+  assert.ok(taskCalls.some(call => call.params[5].includes("fiziksel ürün ya da klasik e-ticaret varsayma")));
 });
 
 test("rejects malformed business identifiers and missing idempotency keys", async () => {
