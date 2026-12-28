@@ -67,6 +67,25 @@ All `/api/real/*` endpoints except the status endpoint require the signed browse
 
 Money is stored as integer minor units (kuruş). Product and opportunity IDs are checked against their business association. An order remains pending/unpaid until a payment provider confirms it. No checkout URL, payment capture, fulfilment, or revenue posting is implemented by these endpoints. Public product details are viewable, but no purchase can be completed yet. Customer records require an explicit consent flag and auditable metadata (source, purpose, server timestamp, notice version) and are scoped to the business workspace. The API metadata is not, by itself, proof of legally valid consent.
 
+## Public research evidence ingestion
+
+The first free-first research connector reads two curated official public feeds:
+- ECB press releases: `https://www.ecb.europa.eu/rss/press.html`
+- Eurostat statistical dataset updates: `https://ec.europa.eu/eurostat/api/dissemination/catalogue/rss/en/statistics-update.rss`
+
+The connector does not accept arbitrary URLs. It uses a fixed HTTPS feed allowlist, rejects redirects, limits response size and request time, and only retains item links on approved ECB/European Commission hosts. It stores title, publisher, source URL, publication time when supplied, observation time, a short cleaned excerpt, source type, and a content hash. Duplicate items for the same business are ignored. Full feed/article bodies are not copied.
+
+Authenticated endpoints:
+- `POST /api/real/research/ingest` with `businessId`: fetches the curated feeds and stores new evidence.
+- `GET /api/real/research/evidence?businessId=...`: lists evidence with provenance.
+
+The latest 30 evidence records are passed into the next autonomy cycle as source material. Agents must distinguish source facts from hypotheses and explicitly state when evidence is insufficient. Official publication or dataset-update notices are research leads, not proof of customer demand, willingness to pay, or revenue. The connector is manually triggered; no paid search API or always-on scheduler is enabled.
+
+Source documentation:
+- Eurostat describes its statistical REST APIs as free programmatic access: https://ec.europa.eu/eurostat/en/web/user-guides/data-browser/api-data-access/api-introduction
+- Eurostat explains its RSS feeds: https://ec.europa.eu/eurostat/en/web/rss/
+- ECB lists its public RSS news feeds: https://www.ecb.europa.eu/home/html/rss.en.html
+
 ## Autonomous agent orchestration (initial implementation)
 
 - `POST /api/real/autonomy/runs` starts an idempotent six-role operating cycle for a business. Supply `businessId`, an 8-160 character `idempotencyKey`, and optionally `trigger` (`manual`, `scheduled`, or `system`).
