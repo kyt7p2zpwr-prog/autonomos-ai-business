@@ -276,7 +276,7 @@ export async function ingestPublicResearchSources({ pool, businessId, fetchImpl 
   }
 
   await pool.query(
-    "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1,$2,'system','research.feeds.ingested',$3::jsonb)",
+    "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1,$2,'system','research.sources.ingested',$3::jsonb)",
     [business.rows[0].workspace_id, businessId, JSON.stringify({ insertedCount, sourceResults })],
   );
   return {
@@ -316,7 +316,8 @@ export async function refreshResearchEvidenceIfStale({
     };
   }
   const result = await ingestPublicResearchSources({ pool, businessId, fetchImpl, now });
-  return { ...result, body: { ...result.body, refreshed: true } };
+  const refreshed = Boolean(result.body?.sources?.some(source => source.status === "ok"));
+  return { ...result, body: { ...result.body, refreshed, refreshAttempted: true } };
 }
 
 export async function listResearchEvidence({ pool, businessId, limit = 100 }) {
