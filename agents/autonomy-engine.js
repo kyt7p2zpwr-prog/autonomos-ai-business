@@ -26,7 +26,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       return { status: 200, body: { ok: true, run: existing.rows[0], reused: true } };
     }
     const businessResult = await client.query(
-      "SELECT id, workspace_id, name, status FROM businesses WHERE id = $1 FOR UPDATE",
+      "SELECT id, workspace_id, name, description, legal_status, status FROM businesses WHERE id = $1 FOR UPDATE",
       [businessId],
     );
     const business = businessResult.rows[0];
@@ -42,6 +42,33 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       "SELECT id, role FROM agents WHERE business_id = $1 AND status = 'active' ORDER BY created_at ASC",
       [businessId],
     );
+    const [opportunities, products, operations] = await Promise.all([
+      client.query(
+        "SELECT id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor, status, created_at FROM opportunities WHERE business_id = $1 ORDER BY created_at DESC LIMIT 20",
+        [businessId],
+      ),
+      client.query(
+        "SELECT id, opportunity_id, name, description, price_minor, currency, status FROM products WHERE business_id = $1 ORDER BY created_at DESC LIMIT 20",
+        [businessId],
+      ),
+      client.query(
+        `SELECT
+          (SELECT count(*)::int FROM orders WHERE business_id = $1) AS order_count,
+          (SELECT count(*)::int FROM orders WHERE business_id = $1 AND status IN ('paid','fulfilled')) AS paid_order_count,
+          (SELECT count(*)::int FROM orders WHERE business_id = $1 AND status = 'fulfilled') AS fulfilled_order_count,
+          (SELECT count(*)::int FROM ledger_entries WHERE business_id = $1) AS ledger_entry_count`,
+        [businessId],
+      ),
+    ]);
+    const businessContext = {
+      businessName: business.name,
+      businessStatus: business.status,
+      legalStatus: business.legal_status,
+      description: business.description,
+      opportunities: opportunities.rows,
+      products: products.rows,
+      operations: operations.rows[0] || {},
+    };
     const runResult = await client.query(
       "INSERT INTO autonomy_runs (business_id, status, trigger, idempotency_key, started_at) VALUES ($1, 'running', $2, $3, now()) RETURNING id, business_id, status, trigger, created_at",
       [businessId, trigger, key],
@@ -63,7 +90,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
           (run_id, business_id, agent_id, task_type, title, instructions, input, idempotency_key)
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
         [run.id, businessId, agent?.id || null, taskType, title, instructions,
-          JSON.stringify({ businessName: business.name, businessStatus: business.status }),
+          JSON.stringify(businessContext),
           `${key}:${taskType}`],
       );
     }
@@ -114,7 +141,12 @@ export async function claimAutonomyTask({ pool, workerId }) {
       "UPDATE autonomy_tasks SET status = 'failed', last_error = COALESCE(last_error, 'lease_expired_retry_limit'), lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3",
     );
     const found = await client.query(
-      `SELECT t.id, t.run_id, t.business_id, t.agent_id, t.task_type, t.title, t.instructions, t.input, t.attempts
+      `SELECT t.id, t.run_id, t.business_id, t.agent_id, t.task_type, t.title, t.instructions, t.input, t.attempts,
+         COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('taskType', prior.task_type, 'title', prior.title, 'result', prior.result) ORDER BY prior.created_at)
+           FROM autonomy_tasks prior
+           WHERE prior.run_id = t.run_id AND prior.status = 'completed'
+         ), '[]'::jsonb) AS prior_results
        FROM autonomy_tasks t JOIN autonomy_runs r ON r.id = t.run_id
        WHERE t.status = 'queued' AND r.status = 'running'
        ORDER BY t.created_at ASC LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,
@@ -130,7 +162,7 @@ export async function claimAutonomyTask({ pool, workerId }) {
       [task.id, leaseToken, workerId],
     );
     await client.query("COMMIT");
-    return { status: 200, body: { ok: true, task: { ...updated.rows[0], leaseToken } } };
+    return { status: 200, body: { ok: true, task: { ...updated.rows[0], prior_results: task.prior_results || [], leaseToken } } };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
