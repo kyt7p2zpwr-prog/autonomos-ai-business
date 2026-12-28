@@ -59,14 +59,14 @@ export async function handleManualTransfer({ req, res, url, pool, send, body, en
       if (order.status !== "pending") { await client.query("ROLLBACK"); return send(res, 409, { error: "Sipariş zaten sonuçlandırılmış." }); }
       await client.query(
         `INSERT INTO payment_events (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
-        `VALUES ($1, 'manual_transfer', $2, 'payment.manually_verified', $3, $4, true, $5::jsonb) ON CONFLICT (provider, provider_event_id) DO NOTHING`,
+        VALUES ($1, 'manual_transfer', $2, 'payment.manually_verified', $3, $4, true, $5::jsonb) ON CONFLICT (provider, provider_event_id) DO NOTHING`,
         [order.id, reference, Number(order.total_minor), order.currency, JSON.stringify({ reference, verificationMethod: "owner_bank_statement_review" })]
       );
       await client.query("UPDATE orders SET status = 'paid' WHERE id = $1 AND status = 'pending'", [order.id]);
       await client.query(
         `INSERT INTO ledger_entries (business_id, order_id, entry_type, amount_minor, currency, source, external_reference, description)
-        `VALUES ($1, $2, 'revenue', $3, $4, 'verified_payment', $5, 'Manually reconciled bank transfer')
-        `ON CONFLICT (order_id) WHERE order_id IS NOT NULL AND entry_type = 'revenue' AND source = 'verified_payment' DO NOTHING`,
+        VALUES ($1, $2, 'revenue', $3, $4, 'verified_payment', $5, 'Manually reconciled bank transfer')
+        ON CONFLICT (order_id) WHERE order_id IS NOT NULL AND entry_type = 'revenue' AND source = 'verified_payment' DO NOTHING`,
         [order.business_id, order.id, Number(order.total_minor), order.currency, reference]
       );
       await client.query(
