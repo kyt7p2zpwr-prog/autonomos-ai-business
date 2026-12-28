@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 const apiBase = (process.env.JARVIS_API_URL || "").replace(/\/$/, "");
-const workerToken = process.env.JARVIS_AI_WORKER_TOKEN || "";
+const workerToken = process.env.AI_WORKER_TOKEN || "";
 const ollamaBase = (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/$/, "");
 const model = process.env.OLLAMA_MODEL || "qwen2.5:3b";
 const workerId = process.env.JARVIS_WORKER_ID || "windows-local-01";
@@ -11,7 +11,7 @@ if (!apiBase || !/^https:\/\//i.test(apiBase)) {
   throw new Error("JARVIS_API_URL must be the HTTPS Render service URL.");
 }
 if (workerToken.length < 32) {
-  throw new Error("JARVIS_AI_WORKER_TOKEN must be a separately configured secret (at least 32 characters).");
+  throw new Error("AI_WORKER_TOKEN must be a separately configured secret (at least 32 characters).");
 }
 
 async function request(url, payload) {
