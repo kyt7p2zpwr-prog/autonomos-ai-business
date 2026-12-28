@@ -100,7 +100,7 @@ test("ingests curated feeds idempotently and records an audit event", async () =
   assert.equal(fetchCalls.length, 5);
   assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).length, 5);
   assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).every(call => call.sql.includes("jsonb_to_recordset")), true);
-  assert.equal(calls.some(call => call.sql.includes("research.feeds.ingested")), true);
+  assert.equal(calls.some(call => call.sql.includes("research.sources.ingested")), true);
 });
 
 test("does not fetch feeds for an unknown business", async () => {
