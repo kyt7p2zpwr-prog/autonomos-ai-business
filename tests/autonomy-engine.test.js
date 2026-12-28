@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startAutonomyRun, claimAutonomyTask, completeAutonomyTask } from "../agents/autonomy-engine.js";
+import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "../agents/autonomy-engine.js";
 
 const businessId = "11111111-1111-4111-8111-111111111111";
 const agentId = "22222222-2222-4222-8222-222222222222";
@@ -30,6 +30,9 @@ function transactionalPool() {
         async query(sql, params = []) {
           calls.push({ sql, params });
           if (sql.includes("FROM autonomy_runs WHERE idempotency_key")) return { rows: [] };
+          if (sql.includes("SELECT id, status FROM autonomy_runs")) return { rows: [{ id: runId, status: "running" }] };
+          if (sql.includes("UPDATE autonomy_runs SET status = 'running'")) return { rows: [{ id: runId, status: "running" }] };
+          if (sql.includes("UPDATE autonomy_tasks SET status = 'queued'")) return { rows: [{ id: taskId }] };
           if (sql.includes("FROM businesses WHERE")) return { rows: [{ id: businessId, workspace_id: "ws", name: "JARVIS", description: "Autonomous business", legal_status: "unregistered", status: "research" }] };
           if (sql.includes("FROM opportunities WHERE")) return { rows: [{ id: "opp-1", title: "Opportunity", problem: "Problem", target_customer: "SMB", evidence: [], estimated_cost_minor: 0, proposed_price_minor: 0, status: "research" }] };
           if (sql.includes("FROM products WHERE")) return { rows: [] };
@@ -83,4 +86,30 @@ test("completes only a task with the matching active lease", async () => {
   assert.equal(result.status, 200);
   assert.equal(result.body.externalActionsPerformed, false);
   assert.ok(pool.calls.some(call => call.sql.includes("autonomy.task.completed")));
+});
+
+test("pauses a running cycle and releases active task leases", async () => {
+  const pool = transactionalPool();
+  const result = await pauseAutonomyRun({ pool, businessId, runId });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.status, "paused");
+  assert.equal(result.body.releasedLeases, 1);
+});
+
+test("resumes only a paused cycle", async () => {
+  const pool = transactionalPool();
+  const result = await resumeAutonomyRun({ pool, businessId, runId });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.status, "running");
+});
+
+test("lists task status with parent run state for dashboard stop controls", async () => {
+  const pool = transactionalPool();
+  pool.query = async (sql, params = []) => {
+    pool.calls.push({ sql, params });
+    return { rows: [{ id: taskId, run_id: runId, run_status: "paused", task_type: "market_research" }] };
+  };
+  const result = await listAutonomyTasks({ pool, businessId });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.tasks[0].run_status, "paused");
 });
