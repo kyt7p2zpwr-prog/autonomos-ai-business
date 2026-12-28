@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const allowedHosts = new Set(["www.ecb.europa.eu", "ec.europa.eu"]);
+const allowedHostsByFeed = Object.freeze({
+  ecb_press_releases: new Set(["www.ecb.europa.eu"]),
+  eurostat_dataset_updates: new Set(["ec.europa.eu"]),
+});
 
 export const RESEARCH_FEEDS = Object.freeze([
   {
@@ -44,10 +47,10 @@ function cleanExcerpt(value) {
     .slice(0, 1800);
 }
 
-function safeItemUrl(raw) {
+function safeItemUrl(raw, feed) {
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" || !allowedHosts.has(url.hostname)) return null;
+    if (url.protocol !== "https:" || !allowedHostsByFeed[feed.id]?.has(url.hostname)) return null;
     url.username = "";
     url.password = "";
     url.hash = "";
@@ -61,7 +64,7 @@ function parseItem(block, feed) {
   const title = cleanExcerpt(tagText(block, "title")).slice(0, 300);
   const rawLink = tagText(block, "link") ||
     block.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*\/?\s*>/i)?.[1] || "";
-  const url = safeItemUrl(rawLink);
+  const url = safeItemUrl(rawLink, feed);
   if (!title || !url) return null;
   const excerpt = cleanExcerpt(
     tagText(block, "description") ||
