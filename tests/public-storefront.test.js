@@ -21,7 +21,7 @@ test("public product page never exposes checkout while business is not legally r
     req: { method: "GET" }, res, url: new URL(`https://jarvis.test/store/${productId}`),
     pool: { query: async () => ({ rows: [baseProduct] }) }, send: () => { throw new Error("unexpected JSON response"); },
     paymentProviders: { get: () => null }, rateLimit: () => true, sameOrigin: () => true,
-    env: { MANUAL_TRANSFER_BANK_NAME: "Bank", MANUAL_TRANSFER_ACCOUNT_NAME: "Owner", MANUAL_TRANSFER_IBAN: "TR330006100519786457841327" },
+    env: { MANUAL_TRANSFER_BANK_NAME: "Bank", MANUAL_TRANSFER_ACCOUNT_NAME: "Owner", MANUAL_TRANSFER_IBAN: "TR330006100519786457841326" },
   });
   assert.equal(handled, true);
   assert.equal(res.status, 200);
@@ -65,7 +65,7 @@ test("public checkout records a server-priced order and renders manual transfer 
       return { async handle(context) {
         context.send(context.res, 200, {
           ok: true, amountMinor: 149000, currency: "TRY", bankName: "Example Bank",
-          accountName: "Example Account", iban: "TR330006100519786457841327",
+          accountName: "Example Account", iban: "TR330006100519786457841326",
           reference: "JARVIS-ABCDEF123456",
           instruction: "Banka hareketi doğrulanana kadar ödeme beklemede kalır.",
         });
@@ -91,13 +91,13 @@ test("public checkout records a server-priced order and renders manual transfer 
       PUBLIC_TERMS_URL: "https://jarvis.test/terms", PUBLIC_TERMS_VERSION: "2026-01",
       PUBLIC_REFUND_POLICY_URL: "https://jarvis.test/refunds",
       MANUAL_TRANSFER_BANK_NAME: "Example Bank", MANUAL_TRANSFER_ACCOUNT_NAME: "Example Account",
-      MANUAL_TRANSFER_IBAN: "TR330006100519786457841327",
+      MANUAL_TRANSFER_IBAN: "TR330006100519786457841326",
     },
   });
   assert.equal(handled, true);
   assert.equal(res.status, 200);
   assert.match(res.body, /JARVIS-ABCDEF123456/);
-  assert.match(res.body, /1490/);
+  assert.match(res.body, /1\\.490,00/);
   const orderInsert = calls.find(call => call.sql.includes("INSERT INTO orders"));
   assert.ok(orderInsert);
   assert.equal(orderInsert.params[3], 1);
