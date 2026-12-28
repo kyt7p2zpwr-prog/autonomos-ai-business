@@ -58,10 +58,37 @@ console.log("Worker generates proposal drafts and autonomy analyses only. It can
 
 while (true) {
   try {
+    // Core autonomous work is prioritized over legacy storefront proposal jobs.
+    const autonomyResponse = await request(`${apiBase}/api/worker/autonomy/next`, { workerId });
+    const task = autonomyResponse.task;
+    if (task) {
+      console.log(`Claimed autonomy task ${task.id}: ${task.title} (attempt ${task.attempts})`);
+      try {
+        const messages = [
+          { role: "system", content: `You are a cautious autonomous business agent. ${task.instructions} Use only supplied context. Never claim live web research unless source material is supplied. When evidence is missing, state that explicitly and provide concrete research queries and a verification plan. Return a concise, structured analysis with assumptions, evidence gaps, recommended next steps, risks, and measurable success criteria. Do not claim actions, customer contact, publication, payments, or revenue occurred. Never request secrets or bypass approval.` },
+          { role: "user", content: JSON.stringify({
+            taskType: task.task_type,
+            title: task.title,
+            business: task.input,
+            priorAgentFindings: task.prior_results || [],
+          }) },
+        ];
+        const content = await runInference(messages);
+        await request(`${apiBase}/api/worker/autonomy/complete`, {
+          taskId: task.id, leaseToken: task.leaseToken, result: { content, model },
+        });
+        console.log(`Completed autonomy task ${task.id}; no external action was performed.`);
+      } catch (error) {
+        console.error(`Autonomy task ${task.id} failed:`, error.message);
+        // The lease expires and the server retries it up to the configured attempt limit.
+      }
+      continue;
+    }
+
     const response = await request(`${apiBase}/api/worker/next`, { workerId });
     const job = response.job;
     if (job) {
-      console.log(`Claimed proposal job ${job.id} (attempt ${job.attempts})`);
+      console.log(`Claimed legacy proposal job ${job.id} (attempt ${job.attempts})`);
       try {
         const content = await runInference(job.payload?.messages);
         const completed = await request(`${apiBase}/api/worker/complete`, {
@@ -80,32 +107,7 @@ while (true) {
       continue;
     }
 
-    const autonomyResponse = await request(`${apiBase}/api/worker/autonomy/next`, { workerId });
-    const task = autonomyResponse.task;
-    if (!task) {
-      await sleep(pollMs);
-      continue;
-    }
-    console.log(`Claimed autonomy task ${task.id}: ${task.title} (attempt ${task.attempts})`);
-    try {
-      const messages = [
-        { role: "system", content: `You are a cautious autonomous business agent. ${task.instructions} Use only supplied context. Return a concise, structured analysis with assumptions, evidence gaps, recommended next steps, risks, and measurable success criteria. Do not claim actions, customer contact, publication, payments, or revenue occurred. Never request secrets or bypass approval.` },
-        { role: "user", content: JSON.stringify({
-          taskType: task.task_type,
-          title: task.title,
-          business: task.input,
-          priorAgentFindings: task.prior_results || [],
-        }) },
-      ];
-      const content = await runInference(messages);
-      await request(`${apiBase}/api/worker/autonomy/complete`, {
-        taskId: task.id, leaseToken: task.leaseToken, result: { content, model },
-      });
-      console.log(`Completed autonomy task ${task.id}; no external action was performed.`);
-    } catch (error) {
-      console.error(`Autonomy task ${task.id} failed:`, error.message);
-      // The lease expires and the server retries it up to the configured attempt limit.
-    }
+    await sleep(pollMs);
   } catch (error) {
     console.error("Worker poll failed:", error.message);
     await sleep(Math.max(pollMs, 8000));
