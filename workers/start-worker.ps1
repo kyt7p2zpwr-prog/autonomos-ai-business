@@ -39,7 +39,7 @@ try {
 
     $tags = Invoke-RestMethod -Uri "$ollamaUrl/api/tags" -TimeoutSec 10
     $installed = @($tags.models | ForEach-Object { $_.name })
-    if ($installed -notcontains $model -and $installed -notcontains "$model:latest") {
+    if ($installed -notcontains $model -and $installed -notcontains ($model + ":latest")) {
         throw "Ollama modeli '$model' bu bilgisayarda kurulu degil. Once 'ollama pull $model' komutunu calistirin."
     }
 
