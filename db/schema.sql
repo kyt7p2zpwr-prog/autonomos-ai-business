@@ -173,3 +173,16 @@ CREATE INDEX IF NOT EXISTS idx_research_evidence_business_observed
  ON research_evidence(business_id, observed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_research_evidence_source
  ON research_evidence(source_id, published_at DESC);
+
+
+-- Authenticated worker presence. A worker is online only while its heartbeat is fresh.
+CREATE TABLE IF NOT EXISTS autonomy_workers (
+ worker_id TEXT PRIMARY KEY CHECK (worker_id ~ '^[a-zA-Z0-9._-]{3,80}$'),
+ status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online','offline')),
+ model TEXT NOT NULL DEFAULT 'unknown',
+ worker_version TEXT NOT NULL DEFAULT 'unknown',
+ last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_autonomy_workers_last_seen ON autonomy_workers(last_seen_at DESC);
