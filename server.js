@@ -133,6 +133,21 @@ const server = http.createServer(async (req, res) => {
       if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Database is not ready." });
       if (!rateLimit(req)) return send(res, 429, { error: "Worker rate limit reached." });
       const input = await body(req);
+      if (url.pathname === "/api/worker/autonomy/heartbeat") {
+        const workerId = String(input.workerId || "");
+        if (!/^[a-zA-Z0-9._-]{3,80}$/.test(workerId)) return send(res, 400, { error: "Valid workerId required." });
+        const model = String(input.model || "unknown").slice(0, 100);
+        const workerVersion = String(input.version || "unknown").slice(0, 40);
+        const result = await pool.query(
+          `INSERT INTO autonomy_workers (worker_id, status, model, worker_version, last_seen_at, updated_at)
+           VALUES ($1, 'online', $2, $3, now(), now())
+           ON CONFLICT (worker_id) DO UPDATE SET status = 'online', model = EXCLUDED.model,
+             worker_version = EXCLUDED.worker_version, last_seen_at = now(), updated_at = now()
+           RETURNING worker_id, status, model, worker_version, last_seen_at`,
+          [workerId, model, workerVersion],
+        );
+        return send(res, 200, { ok: true, worker: result.rows[0] });
+      }
       if (url.pathname === "/api/worker/autonomy/next") {
         const result = await claimAutonomyTask({ pool, workerId: input.workerId });
         return send(res, result.status, result.body);
@@ -211,6 +226,14 @@ const server = http.createServer(async (req, res) => {
       const result = await startAutonomyRun({ pool, businessId: input.businessId, trigger: input.trigger || "manual", idempotencyKey: input.idempotencyKey });
       if (result.body && result.status < 400) result.body.researchRefresh = researchRefresh?.body || null;
       return send(res, result.status, result.body);
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/autonomy/workers") {
+      const result = await pool.query(
+        `SELECT worker_id, CASE WHEN last_seen_at > now() - interval '90 seconds' THEN 'online' ELSE 'offline' END AS status,
+                model, worker_version, last_seen_at
+         FROM autonomy_workers ORDER BY last_seen_at DESC`,
+      );
+      return send(res, 200, { ok: true, workers: result.rows, onlineCount: result.rows.filter(worker => worker.status === "online").length, staleAfterSeconds: 90 });
     }
     if (req.method === "GET" && url.pathname === "/api/real/autonomy/tasks") {
       const result = await listAutonomyTasks({ pool, businessId: url.searchParams.get("businessId"), runId: url.searchParams.get("runId") || null });
