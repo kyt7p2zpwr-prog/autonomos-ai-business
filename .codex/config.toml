@@ -1,0 +1,20 @@
+# Project-scoped Codex roles. Safe defaults: no model pinning, no elevated permissions.
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 4
+
+[agents.planner]
+description = "Read-only architecture and implementation planner. Maps current behavior, dependencies, risks, and smallest safe plan."
+config_file = "./agents/planner.toml"
+
+[agents.test_reviewer]
+description = "Read-only test and regression reviewer. Identifies missing positive, negative, integration, and authorization tests."
+config_file = "./agents/test_reviewer.toml"
+
+[agents.security_reviewer]
+description = "Read-only security reviewer focused on auth, sessions, prompt injection, SQL, secrets, SSRF, CSRF, and external side effects."
+config_file = "./agents/security_reviewer.toml"
+
+[agents.final_reviewer]
+description = "Read-only final reviewer. Checks scope, diff, tests, migration safety, and truthful release claims."
+config_file = "./agents/final_reviewer.toml"
