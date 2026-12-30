@@ -55,6 +55,17 @@ async function runInference(messages) {
 
 console.log(`JARVIS local worker started: ${workerId}; model: ${model}`);
 console.log("Worker generates proposal drafts and autonomy analyses only. It cannot execute external actions.");
+const workerVersion = "1.1.0";
+async function heartbeat() {
+  await request(`${apiBase}/api/worker/autonomy/heartbeat`, { workerId, model, version: workerVersion });
+}
+await heartbeat();
+const heartbeatTimer = setInterval(() => {
+  heartbeat().catch(error => console.error("Worker heartbeat failed:", error.message));
+}, 30_000);
+process.on("SIGINT", () => { clearInterval(heartbeatTimer); process.exit(0); });
+process.on("SIGTERM", () => { clearInterval(heartbeatTimer); process.exit(0); });
+
 
 while (true) {
   try {
