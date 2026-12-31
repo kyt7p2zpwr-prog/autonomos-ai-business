@@ -98,7 +98,8 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
     const run = runResult.rows[0];
     const agentFor = role => agents.rows.find(agent => {
       const normalized = agent.role.toLowerCase();
-      return role === "market_research" ? normalized.includes("research")\n        : role === "strategy_evaluation" ? normalized.includes("ceo") || normalized.includes("founder")
+      return role === "market_research" ? normalized.includes("research")
+        : role === "strategy_evaluation" ? normalized.includes("ceo") || normalized.includes("founder")
         : role === "opportunity_validation" ? normalized.includes("ceo") || normalized.includes("founder")
         : role === "product_planning" ? normalized.includes("product")
         : role === "growth_planning" ? normalized.includes("growth") || normalized.includes("pazarlama")
