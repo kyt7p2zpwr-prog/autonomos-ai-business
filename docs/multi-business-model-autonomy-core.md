@@ -40,14 +40,15 @@ The discovery engine must evaluate, without hard-coded preference:
 - Finance and compliance: estimate unit economics and jurisdiction-specific risks.
 - Strategy evaluation: compare forecasts with measured outcomes and recommend continue, revise, or stop.
 
-The existing six-role task cycle can be extended incrementally; it must not silently collapse all responsibilities into Instagram marketing.
+The autonomy cycle now includes a dedicated strategy-evaluation task alongside research, validation, product, growth, sales, and finance/compliance tasks. It must not silently collapse all responsibilities into Instagram marketing.
 
 ## Autonomy runtime requirements
 
 - Persist worker identity, capabilities, model identifier, and last-seen heartbeat; expose only safe operational metadata.
 - Mark workers stale after a bounded heartbeat age. A configured token is not proof that a worker is online.
-- Run scheduling must use database-backed idempotency and locking so overlapping scheduler ticks cannot create duplicate cycles.
-- Scheduler ticks must respect paused/closed business status and bounded retry rules.
+- Run scheduling uses a per-business database record, a short lease, and a deterministic idempotency key so overlapping ticks and retries cannot create duplicate cycles.
+- Recurring schedules are opt-in and disabled by default. The administrator can read or change one through `GET/POST /api/real/autonomy/schedule` with a `businessId`, `enabled`, and `intervalHours` from 1 to 168.
+- A schedule tick starts work only when a worker heartbeat is fresh, and skips paused/closed businesses. If the gateway sleeps or the worker is offline, recurring execution is not guaranteed; overdue work waits until the service is awake and a worker is online.
 - A run summary must separately count completed, failed, blocked, and waiting tasks. Partial work is never reported as a successful complete run.
 - Strategy evaluation must use verified ledger/payment records for real financial outcomes. Simulation balances and model-generated estimates are never receipts.
 
@@ -62,7 +63,7 @@ Prefer existing Render and Neon resources. Do not add a paid worker, scheduler, 
 ## Acceptance gates
 
 1. Tests cover multiple business-model categories and ensure Instagram is not privileged.
-2. Scoring handles missing evidence conservatively and preserves provenance.
+2. Scoring handles missing evidence conservatively and preserves provenance. The deterministic 11-model portfolio scorer accepts explicit 0–5 evidence ratings for demand, evidence quality, delivery readiness, margin potential, distribution access, legal clarity, and cost efficiency. Models with fewer than four rated dimensions remain `insufficient_evidence`; the agent cannot invent or overwrite the numeric score.
 3. Duplicate scheduler ticks create at most one run per business/window.
 4. Offline and stale workers are visible and do not produce false completion.
 5. Partial failures are summarized truthfully.
