@@ -12,6 +12,7 @@ import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
 import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "./agents/autonomy-engine.js";
+import { setAutonomySchedule, runDueAutonomySchedules } from "./agents/autonomy-scheduler.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -234,6 +235,20 @@ const server = http.createServer(async (req, res) => {
          FROM autonomy_workers ORDER BY last_seen_at DESC`,
       );
       return send(res, 200, { ok: true, workers: result.rows, onlineCount: result.rows.filter(worker => worker.status === "online").length, staleAfterSeconds: 90 });
+    }
+    if (req.method === "GET" && url.pathname === "/api/real/autonomy/schedule") {
+      const businessId = url.searchParams.get("businessId") || "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+      const result = await pool.query(
+        "SELECT business_id, enabled, interval_hours, next_run_at, last_run_at, last_error FROM autonomy_schedules WHERE business_id = $1",
+        [businessId],
+      );
+      return send(res, 200, { ok: true, schedule: result.rows[0] || { business_id: businessId, enabled: false, interval_hours: 24, next_run_at: null, last_run_at: null, last_error: null } });
+    }
+    if (req.method === "POST" && url.pathname === "/api/real/autonomy/schedule") {
+      const input = await body(req);
+      const result = await setAutonomySchedule({ pool, businessId: input.businessId, enabled: input.enabled, intervalHours: input.intervalHours ?? 24 });
+      return send(res, result.status, result.body);
     }
     if (req.method === "GET" && url.pathname === "/api/real/autonomy/tasks") {
       const result = await listAutonomyTasks({ pool, businessId: url.searchParams.get("businessId"), runId: url.searchParams.get("runId") || null });
@@ -489,4 +504,14 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
     return send(res, status, { error: message });
   }
 });
+const autonomySchedulerTimer = setInterval(async () => {
+  if (!await databaseReady) return;
+  try {
+    const result = await runDueAutonomySchedules({ pool });
+    if (result.started) console.info("Scheduled autonomy cycles started:", result.started);
+  } catch (error) {
+    console.error("Autonomy scheduler tick failed:", error.message);
+  }
+}, 60_000);
+autonomySchedulerTimer.unref?.();
 server.listen(port, "0.0.0.0", () => console.log(`JARVIS agent gateway listening on ${port}`));
