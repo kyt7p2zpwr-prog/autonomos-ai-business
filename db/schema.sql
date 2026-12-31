@@ -186,3 +186,21 @@ CREATE TABLE IF NOT EXISTS autonomy_workers (
  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_autonomy_workers_last_seen ON autonomy_workers(last_seen_at DESC);
+
+
+-- Opt-in recurring autonomy schedules. Disabled by default; only runs while
+-- the gateway process is awake and a trusted worker heartbeat is fresh.
+CREATE TABLE IF NOT EXISTS autonomy_schedules (
+ business_id UUID PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+ enabled BOOLEAN NOT NULL DEFAULT false,
+ interval_hours INTEGER NOT NULL DEFAULT 24 CHECK (interval_hours BETWEEN 1 AND 168),
+ next_run_at TIMESTAMPTZ,
+ last_run_at TIMESTAMPTZ,
+ lease_until TIMESTAMPTZ,
+ last_error TEXT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ CHECK ((enabled = false) OR next_run_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_autonomy_schedules_due
+ ON autonomy_schedules(next_run_at) WHERE enabled = true;
