@@ -86,6 +86,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
         truthPolicy: "Separate sourced facts, assumptions, forecasts, simulated values, and verified real-world outcomes. Virtual money is never real revenue or expense.",
       },
       opportunities: opportunities.rows,
+      modelPortfolio: scoreBusinessModels(opportunities.rows),
       products: products.rows,
       operations: operations.rows[0] || {},
       researchEvidence: researchEvidence.rows,
