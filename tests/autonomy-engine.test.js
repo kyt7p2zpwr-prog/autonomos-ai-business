@@ -57,13 +57,13 @@ function transactionalPool() {
   };
 }
 
-test("starts an idempotent six-role autonomous run without external side effects", async () => {
+test("starts an idempotent multi-role autonomous run without external side effects", async () => {
   const pool = transactionalPool();
   const result = await startAutonomyRun({ pool, businessId, idempotencyKey: "manual-run-0001" });
   assert.equal(result.status, 201);
-  assert.equal(result.body.taskCount, 6);
+  assert.equal(result.body.taskCount, 7);
   assert.equal(result.body.externalActionsPerformed, false);
-  assert.equal(pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks")).length, 6);
+  assert.equal(pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks")).length, 7);
   const evidenceQuery = pool.calls.find(call => call.sql.includes("FROM research_evidence"));
   assert.match(evidenceQuery.sql, /PARTITION BY source_id/);
   const taskCalls = pool.calls.filter(call => call.sql.includes("INSERT INTO autonomy_tasks"));
