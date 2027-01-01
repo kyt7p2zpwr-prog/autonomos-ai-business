@@ -165,6 +165,29 @@ export async function claimAutonomyTask({ pool, workerId }) {
     await client.query(
       "UPDATE autonomy_tasks SET status = 'failed', last_error = COALESCE(last_error, 'lease_expired_retry_limit'), lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3",
     );
+    // Expired leases can be the final event in a run; finalize those runs here
+    // so they do not remain "running" forever after retry exhaustion.
+    await client.query(
+      `UPDATE autonomy_runs r
+       SET status = CASE
+             WHEN EXISTS (SELECT 1 FROM autonomy_tasks t WHERE t.run_id = r.id AND t.status IN ('failed','blocked')) THEN 'failed'
+             ELSE 'completed'
+           END,
+           summary = (
+             SELECT jsonb_build_object(
+               'completed', count(*) FILTER (WHERE t.status = 'completed')::int,
+               'failed', count(*) FILTER (WHERE t.status = 'failed')::int,
+               'blocked', count(*) FILTER (WHERE t.status = 'blocked')::int,
+               'waiting', count(*) FILTER (WHERE t.status IN ('queued','leased'))::int
+             ) FROM autonomy_tasks t WHERE t.run_id = r.id
+           ),
+           finished_at = now()
+       WHERE r.status = 'running'
+         AND NOT EXISTS (
+           SELECT 1 FROM autonomy_tasks t
+           WHERE t.run_id = r.id AND t.status IN ('queued','leased')
+         )`,
+    );
     const found = await client.query(
       `SELECT t.id, t.run_id, t.business_id, t.agent_id, t.task_type, t.title, t.instructions, t.input, t.attempts,
          COALESCE((
