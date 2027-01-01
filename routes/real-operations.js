@@ -1,9 +1,40 @@
 import { ingestPublicResearchSources, listResearchEvidence } from "../research/public-source-service.js";
+import { buildFinanceReconciliation } from "../finance/reconciliation.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function handleRealOperations({ req, res, url, pool, send, body }) {
+  if (req.method === "GET" && url.pathname === "/api/real/finance/reconciliation") {
+    const businessId = url.searchParams.get("businessId") || "";
+    if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
+    const [orders, paymentEvents, ledgerEntries] = await Promise.all([
+      pool.query(
+        "SELECT id, total_minor, currency, status FROM orders WHERE business_id = $1 ORDER BY created_at ASC",
+        [businessId]
+      ),
+      pool.query(
+        `SELECT pe.id, pe.order_id, pe.event_type, pe.amount_minor, pe.currency, pe.verified
+         FROM payment_events pe JOIN orders o ON o.id = pe.order_id
+         WHERE o.business_id = $1 ORDER BY pe.received_at ASC`,
+        [businessId]
+      ),
+      pool.query(
+        "SELECT id, order_id, entry_type, amount_minor, currency, source, external_reference, occurred_at FROM ledger_entries WHERE business_id = $1 ORDER BY occurred_at ASC",
+        [businessId]
+      )
+    ]);
+    return send(res, 200, {
+      ok: true,
+      businessId,
+      reconciliation: buildFinanceReconciliation({
+        orders: orders.rows,
+        paymentEvents: paymentEvents.rows,
+        ledgerEntries: ledgerEntries.rows
+      })
+    });
+  }
+
   if (req.method === "GET" && url.pathname === "/api/real/research/evidence") {
     const result = await listResearchEvidence({
       pool,
