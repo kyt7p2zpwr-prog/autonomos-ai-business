@@ -242,7 +242,7 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       `UPDATE autonomy_tasks SET status = 'completed', result = $3::jsonb,
          lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
        WHERE id = $1 AND lease_token = $2 AND status = 'leased' AND lease_expires_at > now()
-       RETURNING id, run_id, business_id`,
+       RETURNING id, run_id, business_id, task_type`,
       [taskId, leaseToken, JSON.stringify({ content: result.content.trim(), model: String(result.model || "unknown").slice(0, 100), completedAt: new Date().toISOString() })],
     );
     if (!updated.rows[0]) {
