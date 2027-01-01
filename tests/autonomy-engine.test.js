@@ -104,7 +104,7 @@ test("completes only a task with the matching active lease", async () => {
 });
 
 
-test("marks a run failed when any task failed, even if other tasks completed", async () => {
+test("persists the terminal run state from explicit outcome counts", async () => {
   const pool = transactionalPool();
   await completeAutonomyTask({ pool, taskId, leaseToken, result: { content: "Analysis finished.", model: "local-ollama" } });
   const finalize = pool.calls.find(call => call.sql.includes("UPDATE autonomy_runs SET status = $2"));
