@@ -52,7 +52,7 @@ The autonomy cycle now includes a dedicated strategy-evaluation task alongside r
 - A run summary must separately count completed, failed, blocked, and waiting tasks. Partial work is never reported as a successful complete run.
 - Strategy evaluation must use verified ledger/payment records for real financial outcomes. Simulation balances and model-generated estimates are never receipts.
 - Completed task analyses are stored in `autonomy_learning_records` and supplied to later cycles as prior learnings. They remain explicitly labeled as unverified agent analysis; only references that resolve to existing `research_evidence` rows for the same business are marked source-linked. Agent text and source references do not themselves prove demand or willingness to pay.
-- Agent output cannot mark a learning record as a verified outcome. The database enforces `verified_outcome = false`; verified financial outcomes must be derived separately from provider-verified payment events and reconciled ledger entries.
+- Agent output cannot mark a learning record as a verified outcome. The database requires a non-empty verification source and timestamp before a learning record can be marked as a verified outcome; the agent completion path never supplies these fields. Verified financial outcomes must be derived separately from provider-verified payment events and reconciled ledger entries.
 
 ## Execution and safety boundary
 
