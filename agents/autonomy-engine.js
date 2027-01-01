@@ -44,7 +44,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       "SELECT id, role FROM agents WHERE business_id = $1 AND status = 'active' ORDER BY created_at ASC",
       [businessId],
     );
-    const [opportunities, products, operations, researchEvidence] = await Promise.all([
+    const [opportunities, products, operations, researchEvidence, priorLearnings] = await Promise.all([
       client.query(
         "SELECT id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor, status, created_at FROM opportunities WHERE business_id = $1 ORDER BY created_at DESC LIMIT 20",
         [businessId],
@@ -74,6 +74,13 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
          ORDER BY observed_at DESC, source_id ASC, created_at DESC LIMIT 30`,
         [businessId],
       ),
+      client.query(
+        `SELECT task_type, learning_text, evidence_refs, evidence_status, verified_outcome, created_at
+         FROM autonomy_learning_records
+         WHERE business_id = $1
+         ORDER BY created_at DESC LIMIT 30`,
+        [businessId],
+      ),
     ]);
     const businessContext = {
       businessName: business.name,
@@ -91,6 +98,8 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       products: products.rows,
       operations: operations.rows[0] || {},
       researchEvidence: researchEvidence.rows,
+      priorLearnings: priorLearnings.rows,
+      learningPolicy: "Prior learnings are agent-generated analysis, not verified facts. Use source-linked references only as pointers to stored public research. Never convert forecasts, agent text, or simulated balances into demand, purchases, or revenue evidence. Verified outcomes require independently verified provider events and reconciled ledger records.",
     };
     const runResult = await client.query(
       "INSERT INTO autonomy_runs (business_id, status, trigger, idempotency_key, started_at) VALUES ($1, 'running', $2, $3, now()) RETURNING id, business_id, status, trigger, created_at",
@@ -240,6 +249,25 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       await client.query("ROLLBACK");
       return { status: 409, body: { error: "Görev kiralaması geçersiz veya süresi dolmuş." } };
     }
+    const candidateRefs = Array.isArray(result.evidenceRefs)
+      ? [...new Set(result.evidenceRefs.filter(value => typeof value === "string" && uuidPattern.test(value)))].slice(0, 20)
+      : [];
+    const verifiedRefs = candidateRefs.length
+      ? await client.query(
+          "SELECT id FROM research_evidence WHERE business_id = $1 AND id = ANY($2::uuid[])",
+          [updated.rows[0].business_id, candidateRefs],
+        )
+      : { rows: [] };
+    const evidenceRefs = verifiedRefs.rows.map(row => row.id);
+    await client.query(
+      `INSERT INTO autonomy_learning_records
+        (business_id, run_id, task_id, task_type, learning_text, evidence_refs, evidence_status)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+       ON CONFLICT (task_id) DO NOTHING`,
+      [updated.rows[0].business_id, updated.rows[0].run_id, taskId, updated.rows[0].task_type,
+        result.content.trim().slice(0, 6000), JSON.stringify(evidenceRefs),
+        evidenceRefs.length ? "source_linked_analysis" : "unverified_analysis"],
+    );
     const remaining = await client.query(
       "SELECT count(*)::int AS count FROM autonomy_tasks WHERE run_id = $1 AND status NOT IN ('completed','failed','blocked')",
       [updated.rows[0].run_id],
