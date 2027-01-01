@@ -196,9 +196,20 @@ CREATE TABLE IF NOT EXISTS autonomy_learning_records (
  evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
  evidence_status TEXT NOT NULL DEFAULT 'unverified_analysis'
    CHECK (evidence_status IN ('unverified_analysis','source_linked_analysis')),
- verified_outcome BOOLEAN NOT NULL DEFAULT false CHECK (verified_outcome = false),
+ verified_outcome BOOLEAN NOT NULL DEFAULT false,
+ verification_source TEXT,
+ verified_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE autonomy_learning_records ADD COLUMN IF NOT EXISTS verification_source TEXT;
+ALTER TABLE autonomy_learning_records ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE autonomy_learning_records DROP CONSTRAINT IF EXISTS autonomy_learning_records_verification_check;
+ALTER TABLE autonomy_learning_records ADD CONSTRAINT autonomy_learning_records_verification_check
+ CHECK (
+   (verified_outcome = false AND verification_source IS NULL AND verified_at IS NULL)
+   OR
+   (verified_outcome = true AND verification_source IS NOT NULL AND length(trim(verification_source)) > 0 AND verified_at IS NOT NULL)
+ );
 CREATE INDEX IF NOT EXISTS idx_autonomy_learning_business_created
  ON autonomy_learning_records(business_id, created_at DESC);
 
