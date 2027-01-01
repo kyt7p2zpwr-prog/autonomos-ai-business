@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS autonomy_learning_records (
 );
 ALTER TABLE autonomy_learning_records ADD COLUMN IF NOT EXISTS verification_source TEXT;
 ALTER TABLE autonomy_learning_records ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE autonomy_learning_records DROP CONSTRAINT IF EXISTS autonomy_learning_records_verified_outcome_check;
 ALTER TABLE autonomy_learning_records DROP CONSTRAINT IF EXISTS autonomy_learning_records_verification_check;
 ALTER TABLE autonomy_learning_records ADD CONSTRAINT autonomy_learning_records_verification_check
  CHECK (
