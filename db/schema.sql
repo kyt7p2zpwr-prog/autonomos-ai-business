@@ -184,6 +184,25 @@ CREATE INDEX IF NOT EXISTS idx_research_evidence_business_observed
 CREATE INDEX IF NOT EXISTS idx_research_evidence_source
  ON research_evidence(source_id, published_at DESC);
 
+-- Durable learning memory. Agent analysis is never treated as verified market
+-- evidence or revenue; evidence references must point to stored source records.
+CREATE TABLE IF NOT EXISTS autonomy_learning_records (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ run_id UUID NOT NULL REFERENCES autonomy_runs(id) ON DELETE CASCADE,
+ task_id UUID NOT NULL UNIQUE REFERENCES autonomy_tasks(id) ON DELETE CASCADE,
+ task_type TEXT NOT NULL,
+ learning_text TEXT NOT NULL,
+ evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+ evidence_status TEXT NOT NULL DEFAULT 'unverified_analysis'
+   CHECK (evidence_status IN ('unverified_analysis','source_linked_analysis')),
+ verified_outcome BOOLEAN NOT NULL DEFAULT false CHECK (verified_outcome = false),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_autonomy_learning_business_created
+ ON autonomy_learning_records(business_id, created_at DESC);
+
+
 
 -- Authenticated worker presence. A worker is online only while its heartbeat is fresh.
 CREATE TABLE IF NOT EXISTS autonomy_workers (
