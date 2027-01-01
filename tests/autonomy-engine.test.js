@@ -50,7 +50,7 @@ function transactionalPool() {
           if (sql.includes("INSERT INTO autonomy_tasks")) return { rows: [] };
           if (sql.includes("SELECT t.id, t.run_id, t.business_id")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: { opportunities: [] }, prior_results: [], attempts: 0 }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'leased'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 1, lease_expires_at: "later" }] };
-          if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId }] };
+          if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, task_type: "market_research" }] };
           if (sql.includes("count(*) FILTER")) return { rows: [{ completed: 7, failed: 0, blocked: 0, waiting: 0 }] };
           if (sql.includes("count(*)::int")) return { rows: [{ count: 0 }] };
           return { rows: [] };
@@ -77,6 +77,8 @@ test("starts an idempotent multi-role autonomous run without external side effec
   assert.match(taskInput.operatingPrinciples.truthPolicy, /Virtual money is never real revenue/);
   assert.ok(taskInput.operatingPrinciples.revenueModels.includes("affiliate_or_commission"));
   assert.ok(taskCalls.some(call => call.params[5].includes("fiziksel ürün ya da klasik e-ticaret varsayma")));
+  assert.ok(pool.calls.some(call => call.sql.includes("FROM autonomy_learning_records")));
+  assert.match(taskInput.learningPolicy, /Never convert forecasts/);
 });
 
 test("rejects malformed business identifiers and missing idempotency keys", async () => {
@@ -144,4 +146,29 @@ test("database schema permits every planned autonomy task type", async () => {
   const schema = await readFile(schemaPath, "utf8");
   assert.match(schema, /'strategy_evaluation'/);
   assert.match(schema, /'finance_compliance_review'/);
+});
+
+test("stores agent analysis as unverified and rejects unvalidated evidence references", async () => {
+  const pool = transactionalPool();
+  const result = await completeAutonomyTask({
+    pool, taskId, leaseToken,
+    result: {
+      content: "A possible customer segment is small businesses; this is a hypothesis.",
+      model: "local-ollama",
+      evidenceRefs: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "not-a-uuid"],
+    },
+  });
+  assert.equal(result.status, 200);
+  const learning = pool.calls.find(call => call.sql.includes("INSERT INTO autonomy_learning_records"));
+  assert.ok(learning);
+  assert.equal(learning.params[6], "unverified_analysis");
+  assert.deepEqual(JSON.parse(learning.params[5]), []);
+  assert.equal(learning.params[7], undefined);
+});
+
+test("learning records cannot be marked as verified outcomes by agent output", async () => {
+  const schemaPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../db/schema.sql");
+  const schema = await readFile(schemaPath, "utf8");
+  assert.match(schema, /verified_outcome BOOLEAN NOT NULL DEFAULT false CHECK \(verified_outcome = false\)/);
+  assert.match(schema, /source_linked_analysis/);
 });
