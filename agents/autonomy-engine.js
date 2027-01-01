@@ -221,12 +221,22 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       "SELECT count(*)::int AS count FROM autonomy_tasks WHERE run_id = $1 AND status NOT IN ('completed','failed','blocked')",
       [updated.rows[0].run_id],
     );
+    let runSummary = null;
     if (remaining.rows[0].count === 0) {
-      // A run is successful only when every task completed. Mixed completed/failed
-      // outcomes must remain visibly failed rather than being reported as success.
-      await client.query(
-        "UPDATE autonomy_runs SET status = CASE WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'failed') THEN 'failed' WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'completed') THEN 'completed' ELSE 'failed' END, finished_at = now() WHERE id = $1 AND status = 'running'",
+      const counts = await client.query(
+        `SELECT
+           count(*) FILTER (WHERE status = 'completed')::int AS completed,
+           count(*) FILTER (WHERE status = 'failed')::int AS failed,
+           count(*) FILTER (WHERE status = 'blocked')::int AS blocked,
+           count(*) FILTER (WHERE status IN ('queued','leased'))::int AS waiting
+         FROM autonomy_tasks WHERE run_id = $1`,
         [updated.rows[0].run_id],
+      );
+      runSummary = counts.rows[0] || { completed: 0, failed: 0, blocked: 0, waiting: 0 };
+      const terminalFailure = Number(runSummary.failed) > 0 || Number(runSummary.blocked) > 0;
+      await client.query(
+        "UPDATE autonomy_runs SET status = $2, summary = $3::jsonb, finished_at = now() WHERE id = $1 AND status = 'running'",
+        [updated.rows[0].run_id, terminalFailure ? "failed" : "completed", JSON.stringify(runSummary)],
       );
     }
     await client.query(
@@ -234,7 +244,7 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       [updated.rows[0].business_id, taskId, JSON.stringify({ taskId, runId: updated.rows[0].run_id, model: String(result.model || "unknown").slice(0, 100), externalActionsPerformed: false })],
     );
     await client.query("COMMIT");
-    return { status: 200, body: { ok: true, task: updated.rows[0], externalActionsPerformed: false } };
+    return { status: 200, body: { ok: true, task: updated.rows[0], runSummary, externalActionsPerformed: false } };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
