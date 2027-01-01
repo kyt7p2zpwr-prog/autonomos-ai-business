@@ -149,6 +149,16 @@ CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_queue
 CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_run
  ON autonomy_tasks(run_id, created_at);
 
+-- Keep the database task-type constraint aligned with the autonomy plan.
+-- Drop/recreate is idempotent and upgrades existing databases safely.
+ALTER TABLE autonomy_tasks DROP CONSTRAINT IF EXISTS autonomy_tasks_task_type_check;
+ALTER TABLE autonomy_tasks ADD CONSTRAINT autonomy_tasks_task_type_check
+ CHECK (task_type IN (
+   'market_research','opportunity_validation','product_planning',
+   'growth_planning','sales_analysis','strategy_evaluation',
+   'finance_compliance_review'
+ ));
+
 
 -- Provenance-preserving public research evidence collected from curated official feeds.
 CREATE TABLE IF NOT EXISTS research_evidence (
