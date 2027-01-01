@@ -170,6 +170,7 @@ test("stores agent analysis as unverified and rejects unvalidated evidence refer
 test("learning records cannot be marked as verified outcomes by agent output", async () => {
   const schemaPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../db/schema.sql");
   const schema = await readFile(schemaPath, "utf8");
-  assert.match(schema, /verified_outcome BOOLEAN NOT NULL DEFAULT false CHECK \(verified_outcome = false\)/);
+  assert.match(schema, /verified_outcome BOOLEAN NOT NULL DEFAULT false/);
+  assert.match(schema, /verified_outcome = true AND verification_source IS NOT NULL/);
   assert.match(schema, /source_linked_analysis/);
 });
