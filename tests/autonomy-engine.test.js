@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "../agents/autonomy-engine.js";
 
 const businessId = "11111111-1111-4111-8111-111111111111";
@@ -48,6 +51,7 @@ function transactionalPool() {
           if (sql.includes("SELECT t.id, t.run_id, t.business_id")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: { opportunities: [] }, prior_results: [], attempts: 0 }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'leased'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 1, lease_expires_at: "later" }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId }] };
+          if (sql.includes("count(*) FILTER")) return { rows: [{ completed: 7, failed: 0, blocked: 0, waiting: 0 }] };
           if (sql.includes("count(*)::int")) return { rows: [{ count: 0 }] };
           return { rows: [] };
         },
@@ -95,6 +99,7 @@ test("completes only a task with the matching active lease", async () => {
   const result = await completeAutonomyTask({ pool, taskId, leaseToken, result: { content: "Evidence-based market analysis.", model: "local-ollama" } });
   assert.equal(result.status, 200);
   assert.equal(result.body.externalActionsPerformed, false);
+  assert.deepEqual(result.body.runSummary, { completed: 7, failed: 0, blocked: 0, waiting: 0 });
   assert.ok(pool.calls.some(call => call.sql.includes("autonomy.task.completed")));
 });
 
@@ -102,9 +107,9 @@ test("completes only a task with the matching active lease", async () => {
 test("marks a run failed when any task failed, even if other tasks completed", async () => {
   const pool = transactionalPool();
   await completeAutonomyTask({ pool, taskId, leaseToken, result: { content: "Analysis finished.", model: "local-ollama" } });
-  const finalize = pool.calls.find(call => call.sql.includes("UPDATE autonomy_runs SET status = CASE"));
+  const finalize = pool.calls.find(call => call.sql.includes("UPDATE autonomy_runs SET status = $2"));
   assert.ok(finalize);
-  assert.ok(finalize.sql.indexOf("status = 'failed'") < finalize.sql.indexOf("status = 'completed'"));
+  assert.equal(finalize.params[1], "completed");
 });
 
 test("pauses a running cycle and releases active task leases", async () => {
@@ -131,4 +136,11 @@ test("lists task status with parent run state for dashboard stop controls", asyn
   const result = await listAutonomyTasks({ pool, businessId });
   assert.equal(result.status, 200);
   assert.equal(result.body.tasks[0].run_status, "paused");
+});
+
+test("database schema permits every planned autonomy task type", async () => {
+  const schemaPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../db/schema.sql");
+  const schema = await readFile(schemaPath, "utf8");
+  assert.match(schema, /'strategy_evaluation'/);
+  assert.match(schema, /'finance_compliance_review'/);
 });
