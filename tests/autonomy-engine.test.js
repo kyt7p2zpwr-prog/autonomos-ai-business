@@ -128,6 +128,9 @@ test("requeues a failed worker task immediately while retry attempts remain", as
   const update = pool.calls.find(call => call.sql.includes("UPDATE autonomy_tasks SET") && call.sql.includes("last_error = $3"));
   assert.ok(update);
   assert.match(update.sql, /attempts >= 3 THEN 'failed' ELSE 'queued'/);
+  const audit = pool.calls.find(call => call.sql.includes("autonomy.task.failed"));
+  assert.ok(audit);
+  assert.match(audit.sql, /'system'/);
 });
 
 test("rejects a failed-task report with an expired or mismatched lease", async () => {
