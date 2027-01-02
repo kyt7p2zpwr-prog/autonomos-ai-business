@@ -6,9 +6,11 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function handleRealOperations({ req, res, url, pool, send, body }) {
-  const webhookMatch = url.pathname.match(/^\\/api\\/payments\\/webhook\\/([a-z0-9][a-z0-9._-]{1,63})$/);
+  const webhookParts = url.pathname.split("/");
+  const webhookProvider = webhookParts.length === 5 && webhookParts[1] === "api" && webhookParts[2] === "payments" && webhookParts[3] === "webhook" ? webhookParts[4] : "";
+  if (req.method === "POST" && /^[a-z0-9][a-z0-9._-]{1,63}$/.test(webhookProvider)) {
   if (req.method === "POST" && webhookMatch) {
-    const provider = webhookMatch[1];
+    const provider = webhookProvider;
     const envKey = `PAYMENT_WEBHOOK_SECRET_${provider.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
     const result = await ingestNormalizedPaymentWebhook({
       pool, provider, rawBody: req.rawBody,
