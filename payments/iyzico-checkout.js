@@ -74,7 +74,7 @@ function toMinor(value) {
 }
 
 export async function initializeIyziCheckout({ pool, orderId, input, ip, env = process.env, fetchImpl = fetch }) {
-  if (env.IYZICO_CHECKOUT_ENABLED !== "true") return { status: 503, body: { error: "iyzico ödeme akışı henüz yönetici tarafından etkinleştirilmedi." } };
+  if (env.PUBLIC_CHECKOUT_ENABLED !== "true" || env.IYZICO_CHECKOUT_ENABLED !== "true") return { status: 503, body: { error: "JARVIS çevrimiçi satış ve iyzico ödeme akışı henüz yönetici tarafından etkinleştirilmedi." } };
   if (!uuidPattern.test(String(orderId || ""))) return { status: 400, body: { error: "Geçerli sipariş numarası gerekli." } };
   const buyerResult = normalizeBuyer(input, ip);
   if (buyerResult.error) return { status: 400, body: { error: buyerResult.error } };
