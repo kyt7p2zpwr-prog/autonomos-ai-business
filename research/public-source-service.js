@@ -314,18 +314,41 @@ export async function refreshResearchEvidenceIfStale({
   if (!uuidPattern.test(String(businessId || ""))) {
     return { status: 400, body: { error: "Geçerli businessId gerekli." } };
   }
+  const expectedSourceIds = [
+    ...RESEARCH_FEEDS.map(feed => feed.id),
+    ...WORLD_BANK_INDICATORS.map(indicator => indicator.id + "_" + String(countryCode || "TUR").toLowerCase()),
+  ];
   const latest = await pool.query(
-    "SELECT MAX(observed_at) AS latest_observed_at FROM research_evidence WHERE business_id = $1",
-    [businessId],
+    `SELECT source_id, MAX(observed_at) AS latest_observed_at
+     FROM research_evidence
+     WHERE business_id = $1 AND source_id = ANY($2::text[])
+     GROUP BY source_id`,
+    [businessId, expectedSourceIds],
   );
-  const latestAt = latest.rows[0]?.latest_observed_at ? new Date(latest.rows[0].latest_observed_at) : null;
-  const ageMs = latestAt && Number.isFinite(latestAt.getTime())
-    ? Math.max(0, now().getTime() - latestAt.getTime())
-    : Number.POSITIVE_INFINITY;
-  if (ageMs < maxAgeMs) {
+  const observedBySource = new Map(latest.rows.map(row => [
+    row.source_id,
+    row.latest_observed_at ? new Date(row.latest_observed_at) : null,
+  ]));
+  const sourceAges = expectedSourceIds.map(sourceId => {
+    const observedAt = observedBySource.get(sourceId);
+    return observedAt && Number.isFinite(observedAt.getTime())
+      ? Math.max(0, now().getTime() - observedAt.getTime())
+      : Number.POSITIVE_INFINITY;
+  });
+  const staleSourceCount = sourceAges.filter(age => age >= maxAgeMs).length;
+  const oldestObservedAt = [...observedBySource.values()]
+    .filter(value => value && Number.isFinite(value.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime())[0] || null;
+  if (staleSourceCount === 0) {
     return {
       status: 200,
-      body: { ok: true, refreshed: false, lastObservedAt: latestAt.toISOString(), reason: "Evidence is still fresh." },
+      body: {
+        ok: true,
+        refreshed: false,
+        lastObservedAt: oldestObservedAt?.toISOString() || null,
+        checkedSourceCount: expectedSourceIds.length,
+        reason: "All configured research sources are still fresh.",
+      },
     };
   }
   const result = await ingestPublicResearchSources({ pool, businessId, countryCode, fetchImpl, now });
