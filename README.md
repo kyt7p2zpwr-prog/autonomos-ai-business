@@ -34,7 +34,7 @@ Optional model provider (not needed for database functions):
 - `AI_BASE_URL`: OpenAI-compatible API base URL (default `https://api.openai.com/v1`).
 - `AI_API_KEY`: provider key, server-side only.
 - `AI_MODEL`: model identifier (default `gpt-4o-mini`).
-- `PAYMENT_WEBHOOK_SECRET_<PROVIDER>`: provider-specific shared secret for the normalized webhook adapter, at least 32 characters. Example: `PAYMENT_WEBHOOK_SECRET_EXAMPLE_PAY`. Never commit it or expose it to the browser. This endpoint accepts the JARVIS normalized HMAC-SHA256 contract, not arbitrary provider-native signatures.
+- `PAYMENT_WEBHOOK_SECRET_<PROVIDER>`: provider-specific shared secret for the normalized webhook adapter, at least 32 characters. Example: `PAYMENT_WEBHOOK_SECRET_EXAMPLE_PAY`. Never commit it or expose it to the browser. This endpoint accepts the JARVIS normalized HMAC-SHA256 contract, not arbitrary provider-native signatures.\n- `IYZICO_API_KEY` and `IYZICO_SECRET_KEY`: iyzico API credentials, server-side only.\n- `IYZICO_BASE_URL`: exactly `https://sandbox-api.iyzipay.com` for sandbox or `https://api.iyzipay.com` for live. Defaults to sandbox.\n- `IYZICO_CHECKOUT_ENABLED`: must be explicitly set to `true` to enable Checkout Form initialization; defaults to disabled.\n- `PUBLIC_BASE_URL`: public HTTPS site origin used to construct the iyzico callback URL.
 - `PORT`: hosting platform supplied port.
 
 Optional local AI worker:
@@ -73,6 +73,17 @@ All `/api/real/*` endpoints except the status endpoint require the signed browse
 - `GET /api/real/agents?businessId=...`: list the six seeded agent-role records for one business.
 - `GET|POST /api/real/customers`: list or create customer records. Creation requires an explicit consent flag plus recorded consent source, purpose, timestamp (server-generated), and privacy-notice version. This records an auditable assertion; it does not independently prove who clicked or that a legally sufficient notice was shown.
 - `GET|POST /api/real/orders`: list orders or create a pending order for a published product. The server calculates the total from the database price; clients cannot set the amount. Order creation does not charge the customer and returns `payment.status: not_started`.
+
+### Native iyzico Checkout Form adapter
+
+- `POST /api/checkout/iyzico/initialize` initializes a hosted iyzico Checkout Form for an existing pending order. The server loads the amount and item from PostgreSQL; clients cannot set the price.
+- The browser must submit buyer identity/contact and billing-address fields required by iyzico. Those values are sent server-to-server to iyzico and are not written to JARVIS customer tables by this adapter. The buyer's Turkish identity number is sensitive personal data; collect it only when the actual iyzico flow requires it and disclose the purpose before enabling checkout.
+- `POST /api/payments/iyzico/callback` receives the provider token and independently calls iyzico's Retrieve endpoint. JARVIS only marks an order paid when the retrieved payment status is SUCCESS, fraudStatus is 1, the basket ID matches, and both price and paidPrice match the database order total and currency.
+- Gross revenue and the commission/fee amounts returned by iyzico are ledgered separately. Fraud review (fraudStatus 0), failed payment, amount mismatch, and provider errors do not mark the order paid.
+- Checkout is disabled unless `IYZICO_CHECKOUT_ENABLED=true`, valid server-side credentials are configured, `PUBLIC_BASE_URL` is HTTPS, the order exists and is pending, and the product/order data is valid. Sandbox must be tested before any live credentials are configured.
+- This backend adapter does not itself make the current public service page purchasable: a public order-creation and buyer checkout UI, verified seller disclosures, tax/invoice process, and final legal review remain release blockers. Do not enable live checkout or submit the site for provider review until those are complete.
+
+Official implementation references: https://docs.iyzico.com/en/payment-methods/checkoutform/cf-implementation/cf-initialize and https://docs.iyzico.com/en/payment-methods/checkoutform/cf-implementation/cf-retrieve
 
 ### Payment webhook adapter (normalized HMAC contract)
 
