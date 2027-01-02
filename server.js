@@ -228,7 +228,7 @@ const server = http.createServer(async (req, res) => {
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
       const input = await body(req);
       const result = await createPublicCheckoutOrder({
-        pool, productId: input.productId, quantity: Number(input.quantity),
+        pool, productId: input.productId, quantity: Number(input.quantity), idempotencyKey: input.idempotencyKey,
         termsAccepted: input.termsAccepted, privacyNoticeVersion: input.privacyNoticeVersion,
         expectedPrivacyNoticeVersion: process.env.PUBLIC_PRIVACY_NOTICE_VERSION || null
       });
