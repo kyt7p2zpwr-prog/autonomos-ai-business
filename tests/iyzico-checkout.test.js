@@ -98,6 +98,7 @@ test("retrieves the result from iyzico and records a confirmed payment exactly o
           total_minor: "99000", currency: "TRY", status: "pending"
         }] };
         if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "payment-event" }] };
+        if (sql.includes("UPDATE orders SET status = 'paid'")) return { rows: [{ id: orderId }] };
         return { rows: [] };
       }, release() {} };
     }
