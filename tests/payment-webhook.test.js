@@ -117,7 +117,10 @@ test("cumulative refunds cannot exceed the original order amount", async () => {
   const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody: refundRaw, signature: refundSignature, secret });
   assert.equal(result.status, 409);
   assert.ok(statements.includes("ROLLBACK"));
-  assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
+  // The event is tentatively inserted inside the transaction, then rolled back;
+  // no ledger or audit side effects may be committed.
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO audit_events")), false);
 });
 
 test("provider event ID collision with different payment content is rejected", async () => {
