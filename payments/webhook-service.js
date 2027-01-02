@@ -37,6 +37,16 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
       await client.query("ROLLBACK");
       return { status: 409, body: { error: "Ödeme tutarı veya para birimi siparişle eşleşmiyor." } };
     }
+    if (eventType === "payment.succeeded") {
+      const priorCapture = await client.query(
+        "SELECT COALESCE(SUM(amount_minor), 0)::text AS captured_minor FROM payment_events WHERE order_id = $1 AND verified = true AND event_type = 'payment.succeeded'",
+        [orderId]
+      );
+      if (BigInt(priorCapture.rows[0]?.captured_minor || "0") > 0n || order.status !== "pending") {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "Sipariş için daha önce tahsilat kaydı var veya sipariş ödeme kabul etmiyor." } };
+      }
+    }
     const inserted = await client.query(
       `INSERT INTO payment_events (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
        VALUES ($1, $2, $3, $4, $5, $6, true, $7::jsonb)
