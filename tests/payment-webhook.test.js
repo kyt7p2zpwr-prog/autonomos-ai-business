@@ -75,3 +75,23 @@ test("invalid signature is rejected before database access", async () => {
   });
   assert.equal(result.status, 401);
 });
+
+test("signed provider fee is recorded as a fee, never gross revenue", async () => {
+  const feeEvent = { ...event, providerEventId: "evt_fee_1001", eventType: "payment.fee", amountMinor: 450 };
+  const feeRaw = JSON.stringify(feeEvent);
+  const feeSignature = createHmac("sha256", secret).update(feeRaw).digest("hex");
+  const statements = [];
+  const client = {
+    async query(sql) {
+      statements.push(sql);
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "fee-event-id" }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody: feeRaw, signature: feeSignature, secret });
+  assert.equal(result.status, 202);
+  assert.ok(statements.some(sql => sql.includes("'fee'")));
+  assert.equal(statements.some(sql => sql.includes("'revenue'")), false);
+});
