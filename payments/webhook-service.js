@@ -18,7 +18,7 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
   try { event = JSON.parse(rawBody); } catch { return { status: 400, body: { error: "Webhook JSON biçimi geçersiz." } }; }
   if (!event || typeof event !== "object" || Array.isArray(event)) return { status: 400, body: { error: "Webhook nesnesi gerekli." } };
   const { orderId, providerEventId, eventType, amountMinor, currency } = event;
-  if (!uuidPattern.test(String(orderId || "")) || !eventIdPattern.test(String(providerEventId || "")) || !["payment.succeeded", "payment.failed", "payment.refunded", "payment.partially_refunded"].includes(eventType) || !Number.isSafeInteger(amountMinor) || amountMinor < 0 || !/^[A-Z]{3}$/.test(String(currency || ""))) {
+  if (!uuidPattern.test(String(orderId || "")) || !eventIdPattern.test(String(providerEventId || "")) || !["payment.succeeded", "payment.failed", "payment.refunded", "payment.partially_refunded", "payment.fee"].includes(eventType) || !Number.isSafeInteger(amountMinor) || amountMinor < 0 || !/^[A-Z]{3}$/.test(String(currency || ""))) {
     return { status: 400, body: { error: "Normalize edilmiş ödeme olayı zorunlu alanları içermiyor." } };
   }
   const client = await pool.connect();
@@ -57,6 +57,11 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
         `INSERT INTO ledger_entries (business_id, order_id, entry_type, amount_minor, currency, source, external_reference, description)
          VALUES ($1, $2, 'revenue', $3, $4, $5, $6, 'Provider-signature-verified payment gross amount')
          ON CONFLICT DO NOTHING`,
+        [order.business_id, orderId, amountMinor, currency, `webhook:${provider}`, providerEventId]
+      );
+    } else if (eventType === "payment.fee") {
+      await client.query(
+        "INSERT INTO ledger_entries (business_id, order_id, entry_type, amount_minor, currency, source, external_reference, description) VALUES ($1, $2, 'fee', $3, $4, $5, $6, 'Provider processing fee') ON CONFLICT DO NOTHING",
         [order.business_id, orderId, amountMinor, currency, `webhook:${provider}`, providerEventId]
       );
     } else if (eventType === "payment.refunded" || eventType === "payment.partially_refunded") {
