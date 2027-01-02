@@ -24,4 +24,10 @@ for (const page of pages) {
   }
   if (!html.includes("/site.css")) throw new Error("Missing stylesheet link: " + page);
 }
-console.log("Admin app JavaScript and all public website documents passed structural checks.");
+const checkoutScript = await readFile(new URL("../website/checkout.js", import.meta.url), "utf8");
+const checkoutSyntax = spawnSync(process.execPath, ["--check", "-"], { input: checkoutScript, encoding: "utf8" });
+if (checkoutSyntax.status !== 0) {
+  process.stderr.write(checkoutSyntax.stderr || "Checkout JavaScript syntax check failed.\\n");
+  process.exit(checkoutSyntax.status || 1);
+}
+console.log("Admin app, checkout JavaScript, and all public website documents passed structural checks.");
