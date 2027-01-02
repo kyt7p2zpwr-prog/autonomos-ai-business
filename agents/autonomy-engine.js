@@ -304,6 +304,64 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
   }
 }
 
+export async function failAutonomyTask({ pool, taskId, leaseToken, error }) {
+  if (!uuidPattern.test(String(taskId || "")) || !uuidPattern.test(String(leaseToken || ""))) {
+    return { status: 400, body: { error: "Geçerli taskId ve leaseToken gerekli." } };
+  }
+  const reason = typeof error === "string" ? error.trim().slice(0, 500) : "worker_inference_failed";
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const updated = await client.query(
+      `UPDATE autonomy_tasks SET
+         status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+         last_error = $3, lease_token = NULL, lease_owner = NULL,
+         lease_expires_at = NULL, updated_at = now()
+       WHERE id = $1 AND lease_token = $2 AND status = 'leased' AND lease_expires_at > now()
+       RETURNING id, run_id, business_id, task_type, status, attempts`,
+      [taskId, leaseToken, reason || "worker_inference_failed"],
+    );
+    const task = updated.rows[0];
+    if (!task) {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Görev kiralaması geçersiz veya süresi dolmuş." } };
+    }
+    let runStatus = null;
+    if (task.status === "failed") {
+      const remaining = await client.query(
+        "SELECT count(*)::int AS count FROM autonomy_tasks WHERE run_id = $1 AND status IN ('queued','leased')",
+        [task.run_id],
+      );
+      if (remaining.rows[0].count === 0) {
+        await client.query(
+          `UPDATE autonomy_runs SET status = 'failed',
+             summary = (SELECT jsonb_build_object(
+               'completed', count(*) FILTER (WHERE status = 'completed')::int,
+               'failed', count(*) FILTER (WHERE status = 'failed')::int,
+               'blocked', count(*) FILTER (WHERE status = 'blocked')::int,
+               'waiting', count(*) FILTER (WHERE status IN ('queued','leased'))::int
+             ) FROM autonomy_tasks WHERE run_id = $1),
+             finished_at = now()
+           WHERE id = $1 AND status = 'running'`,
+          [task.run_id],
+        );
+        runStatus = "failed";
+      }
+    }
+    await client.query(
+      "INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details) VALUES ($1, 'worker', $2, 'autonomy.task.failed', $3::jsonb)",
+      [task.business_id, task.id, JSON.stringify({ taskId: task.id, runId: task.run_id, attempts: task.attempts, status: task.status, error: reason })],
+    );
+    await client.query("COMMIT");
+    return { status: 200, body: { ok: true, task, retried: task.status === "queued", runStatus } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function pauseAutonomyRun({ pool, businessId, runId }) {
   if (!uuidPattern.test(String(businessId || "")) || !uuidPattern.test(String(runId || ""))) {
     return { status: 400, body: { error: "Geçerli businessId ve runId gerekli." } };
