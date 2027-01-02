@@ -125,20 +125,21 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
 
     const activeSession = await client.query(
       `SELECT payment_page_url, expires_at, status FROM iyzico_checkout_sessions
-       WHERE order_id = $1 AND status IN ('initialized','review') AND expires_at > now()
+       WHERE order_id = $1 AND status IN ('initialized','review')
        ORDER BY created_at DESC LIMIT 1`,
       [order.id]
     );
     if (activeSession.rows[0]) {
       const existing = activeSession.rows[0];
+      const sessionExpired = new Date(existing.expires_at).getTime() <= Date.now();
       await client.query("COMMIT");
       if (existing.status === "review") {
         return { status: 409, body: { error: "Ödeme sağlayıcısının güvenlik incelemesi sonuçlanmadan yeni tahsilat başlatılamaz." } };
       }
-      if (existing.payment_page_url && isAllowedPaymentPageUrl(existing.payment_page_url)) {
+      if (!sessionExpired && existing.payment_page_url && isAllowedPaymentPageUrl(existing.payment_page_url)) {
         return { status: 200, body: { ok: true, paymentPageUrl: existing.payment_page_url, expiresInSeconds: 1800, reused: true } };
       }
-      return { status: 409, body: { error: "Bu sipariş için zaten bir ödeme oturumu açık. Güvenlik nedeniyle yeni tahsilat oturumu başlatılmadı; mevcut oturumun süresi dolduktan sonra tekrar deneyin." } };
+      return { status: 409, body: { error: "Önceki iyzico ödeme oturumu henüz sağlayıcıdan kesin olarak sonuçlandırılmadı. Çift tahsilat riskini önlemek için yeni ödeme başlatılmadı." } };
     }
 
     const amount = toMajor(order.total_minor);
