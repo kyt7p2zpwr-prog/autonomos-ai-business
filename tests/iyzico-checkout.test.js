@@ -136,3 +136,71 @@ test("does not mark an iyzico payment paid while fraud review is pending", async
   assert.equal(result.body.pendingReview, true);
   assert.equal(calls.some(sql => sql.includes("UPDATE orders SET status = 'paid'")), false);
 });
+
+
+test("does not record revenue or report paid for a cancelled order", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql) {
+      if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+        order_id: orderId, session_status: "initialized", business_id: "123e4567-e89b-42d3-a456-426614174000",
+        total_minor: "99000", currency: "TRY", order_status: "cancelled"
+      }] };
+      return { rows: [] };
+    },
+    async connect() {
+      return { async query(sql) {
+        calls.push(sql);
+        if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{
+          id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000",
+          total_minor: "99000", currency: "TRY", status: "cancelled"
+        }] };
+        return { rows: [] };
+      }, release() {} };
+    }
+  };
+  const fetchImpl = async () => ({ ok: true, json: async () => ({
+    status: "success", paymentStatus: "SUCCESS", fraudStatus: 1, paymentId: "pay-cancelled",
+    basketId: orderId, currency: "TRY", price: 990, paidPrice: 990
+  }) });
+  const result = await completeIyziCheckout({ pool, token: "iyzi-token-12345678", env, fetchImpl });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.paid, undefined);
+  assert.equal(calls.some(sql => sql.includes("INSERT INTO payment_events")), false);
+});
+
+test("rejects an iyzico payment ID already attached to a different order", async () => {
+  const otherOrderId = "123e4567-e89b-42d3-a456-426614174099";
+  const calls = [];
+  const pool = {
+    async query(sql) {
+      if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+        order_id: orderId, session_status: "initialized", business_id: "123e4567-e89b-42d3-a456-426614174000",
+        total_minor: "99000", currency: "TRY", order_status: "pending"
+      }] };
+      return { rows: [] };
+    },
+    async connect() {
+      return { async query(sql, params) {
+        calls.push(sql);
+        if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{
+          id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000",
+          total_minor: "99000", currency: "TRY", status: "pending"
+        }] };
+        if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
+        if (sql.includes("SELECT order_id, amount_minor, currency, verified")) return { rows: [{
+          order_id: otherOrderId, amount_minor: 99000, currency: "TRY", verified: true
+        }] };
+        return { rows: [] };
+      }, release() {} };
+    }
+  };
+  const fetchImpl = async () => ({ ok: true, json: async () => ({
+    status: "success", paymentStatus: "SUCCESS", fraudStatus: 1, paymentId: "pay-already-used",
+    basketId: orderId, currency: "TRY", price: 990, paidPrice: 990
+  }) });
+  const result = await completeIyziCheckout({ pool, token: "iyzi-token-12345678", env, fetchImpl });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.paid, undefined);
+  assert.equal(calls.some(sql => sql.includes("UPDATE orders SET status = 'paid'")), false);
+});
