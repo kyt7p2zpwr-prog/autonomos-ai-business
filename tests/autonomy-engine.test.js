@@ -99,6 +99,11 @@ test("claims a queued task with a bounded lease", async () => {
   assert.equal(result.body.task.id, taskId);
   assert.equal(typeof result.body.task.leaseToken, "string");
   assert.ok(pool.calls.some(call => call.sql.includes("UPDATE autonomy_runs r")));
+  const expiryAudit = pool.calls.find(call => call.sql.includes("autonomy.task.lease_expired"));
+  assert.ok(expiryAudit);
+  assert.match(expiryAudit.sql, /UPDATE autonomy_tasks/);
+  assert.match(expiryAudit.sql, /'system'/);
+  assert.match(expiryAudit.sql, /attempts >= 3/);
 });
 
 test("completes only a task with the matching active lease", async () => {
