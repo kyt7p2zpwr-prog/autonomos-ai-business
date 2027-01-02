@@ -39,6 +39,7 @@ test("Checkout Form initialize uses server-side order amount and virtual service
       product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "3 kısa video",
       product_status: "published", business_status: "selling"
     }] };
+    if (sql.includes("INSERT INTO iyzico_checkout_sessions")) return { rows: [{ id: "session-1" }] };
     return { rows: [] };
   }};
   let request;
@@ -76,6 +77,7 @@ test("Checkout Form accepts iyzico Common Payment Page hosts and rejects untrust
         product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
         product_status: "published", business_status: "selling"
       }] };
+      if (sql.includes("INSERT INTO iyzico_checkout_sessions")) return { rows: [{ id: "session-1" }] };
       return { rows: [] };
     }};
     const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
