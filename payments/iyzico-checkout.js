@@ -45,7 +45,7 @@ function normalizeBuyer(input, ip) {
     surname: text(buyer.surname, 100),
     identityNumber: text(buyer.identityNumber, 11),
     email: text(buyer.email, 254),
-    gsmNumber: text(buyer.gsmNumber, 20).replace(/[\\s()-]/g, ""),
+    gsmNumber: text(buyer.gsmNumber, 20).replace(/[\s()-]/g, ""),
     registrationAddress: text(address.address, 500),
     city: text(address.city, 100),
     country: text(address.country, 100) || "Turkey",
