@@ -41,6 +41,29 @@ test("shares concurrent migration attempts and runs the migration only once", as
   assert.equal(attempts, 1);
 });
 
+
+test("throttles repeated migration attempts during a database outage", async () => {
+  let attempts = 0;
+  let currentTime = 1000;
+  const readiness = createDatabaseReadiness({
+    dbConfigured: true,
+    pool: {},
+    retryDelayMs: 5000,
+    now: () => currentTime,
+    migrate: async () => {
+      attempts += 1;
+      throw new Error("database unavailable");
+    },
+  });
+
+  assert.equal(await readiness.ensureReady(), false);
+  assert.equal(await readiness.ensureReady(), false);
+  assert.equal(attempts, 1);
+  currentTime += 5000;
+  assert.equal(await readiness.ensureReady(), false);
+  assert.equal(attempts, 2);
+});
+
 test("does not attempt migrations without a configured database", async () => {
   let attempts = 0;
   const readiness = createDatabaseReadiness({
