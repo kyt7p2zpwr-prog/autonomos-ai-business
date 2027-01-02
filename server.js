@@ -206,6 +206,13 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 404, { error: "Worker endpoint not found." });
     }
+    if (req.method === "POST" && url.pathname.startsWith("/api/payments/webhook/")) {
+      if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı." });
+      if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+      await body(req);
+      return handleRealOperations({ req, res, url, pool, send, body });
+    }
     if (url.pathname.startsWith("/api/real/") && url.pathname !== "/api/real/status") {
       if (req.headers.cookie && (req.headers.origin ? !sameOrigin(req) : req.method !== "GET")) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });
