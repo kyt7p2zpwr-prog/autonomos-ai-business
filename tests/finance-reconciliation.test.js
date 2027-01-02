@@ -106,6 +106,32 @@ test("net proceeds subtract recorded refunds, fees, expenses and taxes using int
   }]);
 });
 
+test("reconciliation requires gross revenue ledger to match verified captures", () => {
+  const base = {
+    orders: [{ id: orderId, total_minor: "10000", currency: "TRY", status: "paid" }],
+    paymentEvents: [{ order_id: orderId, event_type: "payment.succeeded", amount_minor: "10000", currency: "TRY", verified: true }]
+  };
+  const onlyFee = buildFinanceReconciliation({
+    ...base,
+    ledgerEntries: [{ order_id: orderId, entry_type: "fee", amount_minor: "300", currency: "TRY" }]
+  });
+  assert.ok(onlyFee.discrepancies.some(item => item.type === "verified_payment_without_revenue_ledger_entry"));
+  const wrongGross = buildFinanceReconciliation({
+    ...base,
+    ledgerEntries: [{ order_id: orderId, entry_type: "revenue", amount_minor: "9700", currency: "TRY" }]
+  });
+  assert.ok(wrongGross.discrepancies.some(item => item.type === "revenue_ledger_amount_mismatch"));
+  const correct = buildFinanceReconciliation({
+    ...base,
+    ledgerEntries: [
+      { order_id: orderId, entry_type: "revenue", amount_minor: "10000", currency: "TRY" },
+      { order_id: orderId, entry_type: "fee", amount_minor: "300", currency: "TRY" }
+    ]
+  });
+  assert.equal(correct.discrepancies.some(item => item.type === "revenue_ledger_amount_mismatch"), false);
+  assert.equal(correct.discrepancies.some(item => item.type === "verified_payment_without_revenue_ledger_entry"), false);
+});
+
 test("reconciliation compares order totals only with successful capture events, not fees or refunds", () => {
   const report = buildFinanceReconciliation({
     orders: [{ id: orderId, total_minor: "10000", currency: "TRY", status: "paid" }],
