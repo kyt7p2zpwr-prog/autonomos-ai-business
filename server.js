@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { pool, dbConfigured } from "./db/client.js";
+import { createDatabaseReadiness } from "./db/readiness.js";
 import { safeEqual, createSessionCookie, validSession, isAuthorizedRequest } from "./auth/session.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { handleRealOperations } from "./routes/real-operations.js";
@@ -24,12 +25,15 @@ const apiKey = process.env.AI_API_KEY || "";
 const accessToken = process.env.SIM_ACCESS_TOKEN || "";
 const aiWorkerToken = process.env.AI_WORKER_TOKEN || "";
 const hits = new Map();
-const databaseReady = dbConfigured
-  ? migrateDatabase().then(() => true).catch(error => {
-      console.error("Database schema initialization failed:", error.message);
-      return false;
-    })
-  : Promise.resolve(false);
+const database = createDatabaseReadiness({
+  dbConfigured,
+  pool,
+  migrate: migrateDatabase,
+  onError: error => console.error("Database schema initialization failed:", error.message),
+});
+const ensureDatabaseReady = database.ensureReady;
+// Start initialization immediately; failed startup migrations remain retryable on later requests.
+void ensureDatabaseReady();
 const maxBody = 48_000;
 
 const roles = new Set(["CEO / Strateji", "Ürün ajanı", "Pazarlama ajanı", "Satış ajanı", "Finans ajanı"]);
@@ -89,11 +93,22 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
-      return send(res, 200, { ok: true, engine: "jarvis-agent-gateway", version: "0.1.0", aiConfigured: Boolean(apiKey), accessConfigured: Boolean(accessToken), localWorkerConfigured: Boolean(aiWorkerToken), model: apiKey ? modelName : null });
+      const databaseReady = await ensureDatabaseReady();
+      return send(res, 200, {
+        ok: true,
+        engine: "jarvis-agent-gateway",
+        version: "0.1.0",
+        aiConfigured: Boolean(apiKey),
+        accessConfigured: Boolean(accessToken),
+        localWorkerConfigured: Boolean(aiWorkerToken),
+        databaseConfigured: dbConfigured,
+        databaseReady,
+        model: apiKey ? modelName : null,
+      });
     }
     if (req.method === "GET" && url.pathname === "/api/real/status") {
       if (!dbConfigured || !pool) return send(res, 200, { ok: true, databaseConfigured: false, databaseConnected: false, mode: "not_configured" });
-      if (!await databaseReady) return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "migration_failed" });
+      if (!await ensureDatabaseReady()) return send(res, 503, { ok: false, databaseConfigured: true, databaseConnected: false, mode: "migration_failed" });
       try {
         await pool.query("SELECT 1");
         return send(res, 200, { ok: true, databaseConfigured: true, databaseConnected: true, mode: "postgresql" });
@@ -104,7 +119,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && /^\/store\/[0-9a-f-]{36}$/i.test(url.pathname)) {
       const productId = url.pathname.slice("/store/".length);
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productId)) return send(res, 404, { error: "Ürün bulunamadı." });
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
       const result = await pool.query(
         `SELECT p.id, p.name, p.description, p.price_minor, p.currency, p.created_at,
                 b.name AS business_name
@@ -137,7 +152,7 @@ const server = http.createServer(async (req, res) => {
       const bearer = req.headers.authorization || "";
       if (!aiWorkerToken || !safeEqual(bearer, `Bearer ${aiWorkerToken}`)) return send(res, 401, { error: "Autonomy worker authentication failed." });
       if (req.method !== "POST") return send(res, 405, { error: "Method not allowed." });
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Database is not ready." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Database is not ready." });
       if (!rateLimit(req)) return send(res, 429, { error: "Worker rate limit reached." });
       const input = await body(req);
       if (url.pathname === "/api/worker/autonomy/heartbeat") {
@@ -173,7 +188,7 @@ const server = http.createServer(async (req, res) => {
       const bearer = req.headers.authorization || "";
       if (!aiWorkerToken || !safeEqual(bearer, `Bearer ${aiWorkerToken}`)) return send(res, 401, { error: "Local AI worker authentication failed." });
       if (req.method !== "POST") return send(res, 405, { error: "Method not allowed." });
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Database is not ready." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Database is not ready." });
       if (!rateLimit(req)) return send(res, 429, { error: "Worker rate limit reached." });
       const input = await body(req);
       if (url.pathname === "/api/worker/next") {
@@ -216,7 +231,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: "Worker endpoint not found." });
     }
     if (req.method === "GET" && url.pathname === "/api/checkout/catalog") {
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
       const enabled = process.env.PUBLIC_CHECKOUT_ENABLED === "true" && process.env.IYZICO_CHECKOUT_ENABLED === "true";
       const result = await getPublicCheckoutCatalog({ pool, enabled, privacyNoticeVersion: process.env.PUBLIC_PRIVACY_NOTICE_VERSION || null });
       return send(res, result.status, result.body);
@@ -224,7 +239,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/checkout/orders") {
       if (process.env.PUBLIC_CHECKOUT_ENABLED !== "true" || process.env.IYZICO_CHECKOUT_ENABLED !== "true") return send(res, 503, { error: "JARVIS çevrimiçi satış henüz etkinleştirilmedi." });
       if (!sameOrigin(req)) return send(res, 403, { error: "Sipariş yalnızca JARVIS sitesinden oluşturulabilir." });
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
       const input = await body(req);
       const result = await createPublicCheckoutOrder({
@@ -237,7 +252,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/checkout/iyzico/initialize") {
       if (!sameOrigin(req)) return send(res, 403, { error: "Ödeme yalnızca JARVIS sitesinden başlatılabilir." });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
       const input = await body(req);
       // Render traffic passes through Cloudflare; CF-Connecting-IP is the edge-provided client address.
       // Do not trust X-Forwarded-For here: caller-supplied values can be appended by proxies.
@@ -246,7 +261,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, result.status, result.body);
     }
     if (req.method === "POST" && url.pathname === "/api/payments/iyzico/callback") {
-      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ödeme sonucu şu anda doğrulanamıyor." });
+      if (!dbConfigured || !pool || !await ensureDatabaseReady()) return send(res, 503, { error: "Ödeme sonucu şu anda doğrulanamıyor." });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
       const input = await body(req);
       const result = await completeIyziCheckout({ pool, token: String(input.token || ""), env: process.env });
@@ -265,7 +280,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/payments/webhook/")) {
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı." });
-      if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı." });
+      if (!await ensureDatabaseReady()) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı." });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
       await body(req);
       return handleRealOperations({ req, res, url, pool, send, body });
@@ -274,7 +289,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers.cookie && (req.headers.origin ? !sameOrigin(req) : req.method !== "GET")) return send(res, 403, { error: "İzin verilmeyen kaynak." });
       if (!authorized(req)) return send(res, 401, { error: "Yetkili oturum gerekli." });
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı.", code: "DATABASE_NOT_CONFIGURED" });
-      if (!await databaseReady) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
+      if (!await ensureDatabaseReady()) return send(res, 503, { error: "Veritabanı şeması hazırlanamadı.", code: "DATABASE_MIGRATION_FAILED" });
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
     }
     if (req.method === "POST" && url.pathname === "/api/real/autonomy/runs") {
@@ -588,7 +603,7 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
   }
 });
 const autonomySchedulerTimer = setInterval(async () => {
-  if (!await databaseReady) return;
+  if (!await ensureDatabaseReady()) return;
   try {
     const result = await runDueAutonomySchedules({ pool });
     if (result.started) console.info("Scheduled autonomy cycles started:", result.started);
