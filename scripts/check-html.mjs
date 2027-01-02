@@ -18,9 +18,9 @@ if (result.status !== 0) {
 
 const pages = ["index.html", "services.html", "distance-sales.html", "refund.html", "privacy.html", "kvkk.html", "contact.html"];
 for (const page of pages) {
-  const html = await readFile(new URL(\`../website/\${page}\`, import.meta.url), "utf8");
+  const html = await readFile(new URL("../website/" + page, import.meta.url), "utf8");
   if (!/^<!doctype html>/i.test(html) || !/<html lang="tr">/i.test(html) || !/<title>[^<]+<\/title>/i.test(html)) {
-    throw new Error(\`Invalid public website document: \${page}\`);
+    throw new Error("Invalid public website document: " + page);
   }
   if (!html.includes("/site.css")) throw new Error(\`Missing stylesheet link: \${page}\`);
 }
