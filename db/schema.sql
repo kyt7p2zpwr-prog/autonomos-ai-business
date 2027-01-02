@@ -44,6 +44,19 @@ CREATE TABLE IF NOT EXISTS orders (
  CHECK (status IN ('pending','paid','fulfilled','refunded','cancelled','failed')),
  provider_order_id TEXT UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS iyzico_checkout_sessions (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+ token TEXT NOT NULL UNIQUE,
+ conversation_id TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'initialized' CHECK (status IN ('initialized','succeeded','failed','review','mismatch')),
+ provider_result JSONB NOT NULL DEFAULT '{}'::jsonb,
+ expires_at TIMESTAMPTZ NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_iyzico_checkout_sessions_order ON iyzico_checkout_sessions(order_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS payment_events (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
  provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, event_type TEXT NOT NULL,
