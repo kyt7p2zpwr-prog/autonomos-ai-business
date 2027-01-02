@@ -58,6 +58,7 @@ test("duplicate provider event is idempotent and does not create a second ledger
 test("payment amount mismatch is rejected before event persistence", async () => {
   const client = {
     async query(sql) {
+      if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "100", currency: "TRY", status: "pending" }] };
       throw new Error("Payment event must not be persisted");
     },
