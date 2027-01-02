@@ -140,7 +140,6 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
     return { status: 202, body: { ok: true, duplicate: false, verified: true } };
   } catch (error) {
     await client.query("ROLLBACK");
-    if (error.code === "23505") return { status: 200, body: { ok: true, duplicate: true, verified: true } };
     throw error;
   } finally {
     client.release();
