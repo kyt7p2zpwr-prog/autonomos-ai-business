@@ -2,6 +2,14 @@
 
 JARVIS! is being converted from a virtual business simulator into a real-world autonomous business operating platform. The legacy browser simulator still exists and uses virtual money only. It must never be represented as real trading activity.
 
+## Public website prepared for payment-provider review
+
+The public root URL serves the JARVIS service information site; the legacy simulator/admin UI is preserved at `/app`. Public pages are available at `/hizmetler`, `/mesafeli-satis`, `/iptal-iade`, `/gizlilik`, `/kvkk`, and `/iletisim`.
+
+The current service offer is a draft: three 15–30 second vertical video edits for 990 TRY, based on customer-supplied materials, including basic editing, captions, a simple cover, and one revision. The site explicitly disables checkout and identifies missing seller identity, tax, address, contact, and final legal-policy details. These fields must be completed from verified information before payment-provider review or accepting money. No legal identity, address, tax number, phone, or email is fabricated.
+
+The previous simulator UI is preserved at `/app`. The public site is code-complete as a review draft, not yet deployed or ready for live checkout. iyzico approval is not guaranteed.
+
 ## Current real-business backend foundation
 
 - Node.js HTTP gateway; provider credentials stay server-side.
