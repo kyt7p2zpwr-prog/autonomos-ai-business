@@ -40,17 +40,18 @@ test("parses World Bank macro indicators with country and period provenance", ()
   const indicator = WORLD_BANK_INDICATORS[0];
   const sourceUrl = "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MKTP.CD?format=json&mrnev=1&per_page=300";
   const items = parseWorldBankIndicatorResponse([{}, [
+    { countryiso3code: "TUR", date: "2024", value: 1320000000000, country: { value: "Türkiye" } },
     { countryiso3code: "USA", date: "2024", value: 29167000000000, country: { value: "United States" } },
     { countryiso3code: "DEU", date: "2023", value: 4456080000000, country: { value: "Germany" } },
     { countryiso3code: "BAD", date: "2024", value: null, country: { value: "Invalid" } },
-  ]], indicator, sourceUrl);
-  assert.equal(items.length, 2);
-  assert.equal(items[0].sourceId, "worldbank_gdp");
+  ]], indicator, sourceUrl, "ALL");
+  assert.equal(items.length, 3);
+  assert.equal(items[0].sourceId, "worldbank_gdp_all");
   assert.equal(items[0].publisher, "World Bank");
   assert.equal(items[0].sourceUrl, sourceUrl);
-  assert.equal(items[0].metadata.countryCode, "USA");
+  assert.equal(items[0].metadata.countryCode, "TUR");
   assert.equal(items[0].metadata.observationYear, "2024");
-  assert.equal(items[0].metadata.value, 29167000000000);
+  assert.equal(items[0].metadata.value, 1320000000000);
   assert.equal(items[0].publishedAt, null);
   assert.match(items[0].contentHash, /^[a-f0-9]{64}$/);
 });
@@ -76,12 +77,13 @@ test("ingests curated feeds idempotently and records an audit event", async () =
   const fetchImpl = async url => {
     fetchCalls.push(url);
     if (url.includes("api.worldbank.org")) {
+      assert.match(url, /\/country\/TUR\/indicator\//);
       return {
         ok: true,
         headers: { get: () => "500" },
         json: async () => [{}, [{
-          countryiso3code: "USA", date: "2024", value: 123,
-          country: { value: "United States" },
+          countryiso3code: "TUR", date: "2024", value: 123,
+          country: { value: "Türkiye" },
         }]],
       };
     }
@@ -96,9 +98,10 @@ test("ingests curated feeds idempotently and records an audit event", async () =
     now: fixedNow,
   });
   assert.equal(result.status, 200);
-  assert.equal(result.body.insertedCount, 5);
-  assert.equal(fetchCalls.length, 5);
-  assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).length, 5);
+  assert.equal(result.body.insertedCount, 8);
+  assert.equal(result.body.researchCountry, "TUR");
+  assert.equal(fetchCalls.length, 8);
+  assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).length, 8);
   assert.equal(calls.filter(call => call.sql.includes("INSERT INTO research_evidence")).every(call => call.sql.includes("jsonb_to_recordset")), true);
   assert.equal(calls.some(call => call.sql.includes("research.sources.ingested")), true);
 });
@@ -142,4 +145,35 @@ test("lists evidence only for a valid business identifier", async () => {
   const valid = await listResearchEvidence({ pool, businessId: "123e4567-e89b-42d3-a456-426614174000", limit: 500 });
   assert.equal(valid.status, 200);
   assert.equal(query.params[1], 200);
+});
+
+test("rejects invalid research country scope before making requests", async () => {
+  let fetchCount = 0;
+  const pool = {
+    async query(sql) {
+      if (sql.startsWith("SELECT id, workspace_id FROM businesses")) {
+        return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174000", workspace_id: "123e4567-e89b-42d3-a456-426614174001" }] };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+  };
+  const result = await ingestPublicResearchSources({
+    pool,
+    businessId: "123e4567-e89b-42d3-a456-426614174000",
+    countryCode: "TUR;DROP",
+    fetchImpl: async () => { fetchCount += 1; throw new Error("must not fetch"); },
+  });
+  assert.equal(result.status, 400);
+  assert.equal(fetchCount, 0);
+});
+
+test("World Bank parser filters rows to the selected country by default", () => {
+  const sourceUrl = "https://api.worldbank.org/v2/country/TUR/indicator/NY.GDP.MKTP.CD?format=json&mrnev=1&per_page=300";
+  const items = parseWorldBankIndicatorResponse([{}, [
+    { countryiso3code: "TUR", date: "2024", value: 100, country: { value: "Türkiye" } },
+    { countryiso3code: "USA", date: "2024", value: 200, country: { value: "United States" } },
+  ]], WORLD_BANK_INDICATORS[0], sourceUrl);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].metadata.countryCode, "TUR");
+  assert.equal(items[0].sourceId, "worldbank_gdp_tur");
 });
