@@ -50,7 +50,7 @@ test("Checkout Form initialize uses server-side order amount and virtual service
       paymentPageUrl: "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678&lang=tr"
     }) };
   };
-  const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env, fetchImpl });
+  const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "203.0.113.10", env, fetchImpl });
   assert.equal(result.status, 201);
   assert.equal(result.body.paymentPageUrl, "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678&lang=tr");
   const payload = JSON.parse(request.options.body);
@@ -81,7 +81,7 @@ test("reuses an existing active hosted-payment session instead of initializing a
     return { rows: [] };
   }};
   const result = await initializeIyziCheckout({
-    pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    pool, orderId, input: buyerInput, ip: "203.0.113.10", env,
     fetchImpl: async () => { throw new Error("iyzico must not be called for an active session"); }
   });
   assert.equal(result.status, 200);
@@ -106,7 +106,7 @@ test("blocks a new checkout after local expiry until the previous provider sessi
     return { rows: [] };
   }};
   const result = await initializeIyziCheckout({
-    pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    pool, orderId, input: buyerInput, ip: "203.0.113.10", env,
     fetchImpl: async () => { throw new Error("must not create another provider payment session"); }
   });
   assert.equal(result.status, 409);
@@ -157,7 +157,7 @@ test("reconciles an expired checkout with iyzico and safely opens a fresh sessio
       paymentPageUrl: "https://sandbox-cpp.iyzipay.com?token=fresh-token-12345678"
     }) };
   };
-  const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env, fetchImpl });
+  const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "203.0.113.10", env, fetchImpl });
   assert.equal(result.status, 201);
   assert.equal(initCount, 1);
   assert.equal(sessionStatus, "failed");
@@ -176,7 +176,7 @@ test("blocks a second checkout while the first payment is under provider fraud r
     return { rows: [] };
   }};
   const result = await initializeIyziCheckout({
-    pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    pool, orderId, input: buyerInput, ip: "203.0.113.10", env,
     fetchImpl: async () => { throw new Error("iyzico must not be called during fraud review"); }
   });
   assert.equal(result.status, 409);
@@ -198,7 +198,7 @@ test("Checkout Form accepts iyzico Common Payment Page hosts and rejects untrust
       if (sql.includes("INSERT INTO iyzico_checkout_sessions")) return { rows: [{ id: "session-1" }] };
       return { rows: [] };
     }};
-    const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "203.0.113.10", env,
       fetchImpl: async () => ({ ok: true, json: async () => ({ status: "success", token: "iyzi-token-12345678", paymentPageUrl }) }) });
     assert.equal(result.status, 201);
   }
@@ -208,7 +208,7 @@ test("Checkout Form accepts iyzico Common Payment Page hosts and rejects untrust
       product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
       product_status: "published", business_status: "selling"
     }] } : { rows: [] } },
-    orderId, input: buyerInput, ip: "127.0.0.1", env,
+    orderId, input: buyerInput, ip: "203.0.113.10", env,
     fetchImpl: async () => ({ ok: true, json: async () => ({ status: "success", token: "iyzi-token-12345678", paymentPageUrl: "https://sandbox-cpp.iyzipay.com.attacker.example/pay" }) })
   });
   assert.equal(result.status, 502);
@@ -225,10 +225,22 @@ test("Checkout Form refuses payment when the product or business is no longer se
         product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test product",
         ...statuses
       }] }) },
-      orderId, input: buyerInput, ip: "127.0.0.1", env,
+      orderId, input: buyerInput, ip: "203.0.113.10", env,
       fetchImpl: async () => { throw new Error("iyzico must not be called"); }
     });
     assert.equal(result.status, 409);
+  }
+});
+
+test("Checkout Form rejects missing or malformed client IP before contacting iyzico", async () => {
+  for (const ip of [undefined, "", "127.0.0.1-not-an-ip", "spoofed, 203.0.113.10"]) {
+    const result = await initializeIyziCheckout({
+      pool: { query: async () => { throw new Error("database must not be queried"); } },
+      orderId, input: buyerInput, ip, env,
+      fetchImpl: async () => { throw new Error("iyzico must not be contacted"); }
+    });
+    assert.equal(result.status, 400);
+    assert.match(result.body.error, /IP adresi/);
   }
 });
 
