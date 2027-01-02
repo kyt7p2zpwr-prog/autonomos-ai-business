@@ -46,12 +46,12 @@ test("Checkout Form initialize uses server-side order amount and virtual service
     request = { url, options };
     return { ok: true, json: async () => ({
       status: "success", token: "iyzi-token-12345678",
-      paymentPageUrl: "https://sandbox-api.iyzipay.com/checkoutform/abc"
+      paymentPageUrl: "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678&lang=tr"
     }) };
   };
   const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env, fetchImpl });
   assert.equal(result.status, 201);
-  assert.equal(result.body.paymentPageUrl, "https://sandbox-api.iyzipay.com/checkoutform/abc");
+  assert.equal(result.body.paymentPageUrl, "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678&lang=tr");
   const payload = JSON.parse(request.options.body);
   assert.equal(payload.price, "990.00");
   assert.equal(payload.paidPrice, "990.00");
@@ -62,6 +62,36 @@ test("Checkout Form initialize uses server-side order amount and virtual service
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO iyzico_checkout_sessions")), true);
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO customers")), false);
   assert.match(request.options.headers.Authorization, /^IYZWSv2 /);
+});
+
+test("Checkout Form accepts iyzico Common Payment Page hosts and rejects untrusted redirects", async () => {
+  for (const paymentPageUrl of [
+    "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678",
+    "https://cpp.iyzipay.com?token=iyzi-token-12345678",
+    "https://sandbox-api.iyzipay.com/checkoutform/abc"
+  ]) {
+    const pool = { async query(sql) {
+      if (sql.includes("FROM orders o JOIN products")) return { rows: [{
+        id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+        product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
+        product_status: "published", business_status: "selling"
+      }] };
+      return { rows: [] };
+    }};
+    const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+      fetchImpl: async () => ({ ok: true, json: async () => ({ status: "success", token: "iyzi-token-12345678", paymentPageUrl }) }) });
+    assert.equal(result.status, 201);
+  }
+  const result = await initializeIyziCheckout({
+    pool: { query: async sql => sql.includes("FROM orders o JOIN products") ? { rows: [{
+      id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
+      product_status: "published", business_status: "selling"
+    }] } : { rows: [] } },
+    orderId, input: buyerInput, ip: "127.0.0.1", env,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ status: "success", token: "iyzi-token-12345678", paymentPageUrl: "https://sandbox-cpp.iyzipay.com.attacker.example/pay" }) })
+  });
+  assert.equal(result.status, 502);
 });
 
 test("Checkout Form refuses payment when the product or business is no longer selling", async () => {
