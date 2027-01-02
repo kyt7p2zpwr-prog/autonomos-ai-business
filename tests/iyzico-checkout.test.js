@@ -110,7 +110,7 @@ test("blocks a new checkout after local expiry until the previous provider sessi
     fetchImpl: async () => { throw new Error("must not create another provider payment session"); }
   });
   assert.equal(result.status, 409);
-  assert.match(result.body.error, /Çift tahsilat riskini önlemek/);
+  assert.match(result.body.error, /iyzico tarafından henüz doğrulanamadı/);
   assert.equal(calls.some(sql => sql.includes("INSERT INTO iyzico_checkout_sessions")), false);
 });
 
