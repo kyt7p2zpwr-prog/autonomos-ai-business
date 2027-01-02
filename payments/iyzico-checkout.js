@@ -136,7 +136,7 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
   if (!provider.ok) return { status: provider.status, body: { error: provider.error, providerCode: provider.providerCode } };
   const token = String(provider.data.token || "");
   const paymentPageUrl = String(provider.data.paymentPageUrl || "");
-  if (!token || !/^https:\/\/(sandbox-api\.iyzipay\.com|api\.iyzipay\.com)\//.test(paymentPageUrl)) {
+  if (!token || !isAllowedPaymentPageUrl(paymentPageUrl)) {
     return { status: 502, body: { error: "iyzico güvenli ödeme sayfası yanıtı doğrulanamadı." } };
   }
   await pool.query(
