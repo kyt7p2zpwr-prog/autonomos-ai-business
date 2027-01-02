@@ -114,6 +114,55 @@ test("blocks a new checkout after local expiry until the previous provider sessi
   assert.equal(calls.some(sql => sql.includes("INSERT INTO iyzico_checkout_sessions")), false);
 });
 
+test("reconciles an expired checkout with iyzico and safely opens a fresh session after confirmed failure", async () => {
+  const calls = [];
+  let sessionStatus = "initialized";
+  let initCount = 0;
+  const pool = {
+    async query(sql, params) {
+      calls.push(sql);
+      if (sql.includes("FROM orders o JOIN products")) return { rows: [{
+        id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+        product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
+        product_status: "published", business_status: "selling"
+      }] };
+      if (sql.includes("FROM iyzico_checkout_sessions") && sql.includes("WHERE order_id")) {
+        return { rows: sessionStatus === "initialized" ? [{
+          token: "expired-token-12345678", payment_page_url: "https://sandbox-cpp.iyzipay.com?token=expired-token-12345678",
+          status: "initialized", expires_at: new Date(Date.now() - 60000).toISOString()
+        }] : [] };
+      }
+      if (sql.includes("FROM iyzico_checkout_sessions") && sql.includes("WHERE s.token")) {
+        return { rows: [{
+          order_id: orderId, session_status: sessionStatus, business_id: "123e4567-e89b-42d3-a456-426614174000",
+          total_minor: "99000", currency: "TRY", order_status: "pending"
+        }] };
+      }
+      if (sql.includes("UPDATE iyzico_checkout_sessions SET status = $2")) {
+        sessionStatus = params[1];
+      }
+      if (sql.includes("INSERT INTO iyzico_checkout_sessions")) return { rows: [{ id: "fresh-session" }] };
+      return { rows: [] };
+    }
+  };
+  const fetchImpl = async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    if (payload.token) return { ok: true, json: async () => ({
+      status: "success", paymentStatus: "FAILURE", fraudStatus: -1,
+      basketId: orderId, currency: "TRY", price: 990, paidPrice: 990
+    }) };
+    initCount += 1;
+    return { ok: true, json: async () => ({
+      status: "success", token: "fresh-token-12345678",
+      paymentPageUrl: "https://sandbox-cpp.iyzipay.com?token=fresh-token-12345678"
+    }) };
+  };
+  const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env, fetchImpl });
+  assert.equal(result.status, 201);
+  assert.equal(initCount, 1);
+  assert.equal(sessionStatus, "failed");
+});
+
 test("blocks a second checkout while the first payment is under provider fraud review", async () => {
   const pool = { async query(sql) {
     if (sql.includes("FROM orders o JOIN products")) return { rows: [{
