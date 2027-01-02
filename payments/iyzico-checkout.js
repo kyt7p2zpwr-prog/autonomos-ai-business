@@ -79,12 +79,17 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
   const buyerResult = normalizeBuyer(input, ip);
   if (buyerResult.error) return { status: 400, body: { error: buyerResult.error } };
   const orderResult = await pool.query(
-    `SELECT o.id, o.total_minor, o.currency, o.status, p.id AS product_id, p.name AS product_name
-     FROM orders o JOIN products p ON p.id = o.product_id WHERE o.id = $1`,
+    `SELECT o.id, o.total_minor, o.currency, o.status, p.id AS product_id, p.name AS product_name,
+            p.status AS product_status, b.status AS business_status
+     FROM orders o JOIN products p ON p.id = o.product_id
+     JOIN businesses b ON b.id = o.business_id WHERE o.id = $1`,
     [orderId]
   );
   const order = orderResult.rows[0];
   if (!order) return { status: 404, body: { error: "Sipariş bulunamadı." } };
+  if (order.product_status !== "published" || order.business_status !== "selling") {
+    return { status: 409, body: { error: "Ürün veya işletme satışa kapatıldığı için ödeme başlatılamaz." } };
+  }
   if (order.status !== "pending") return { status: 409, body: { error: "Yalnızca bekleyen siparişler için ödeme başlatılabilir." } };
   if (order.currency !== "TRY") return { status: 409, body: { error: "Bu iyzico akışı şu anda yalnızca TRY siparişlerini destekliyor." } };
 
