@@ -306,6 +306,7 @@ export async function ingestPublicResearchSources({ pool, businessId, countryCod
 export async function refreshResearchEvidenceIfStale({
   pool,
   businessId,
+  countryCode = "TUR",
   fetchImpl = fetch,
   now = () => new Date(),
   maxAgeMs = 6 * 60 * 60 * 1000,
@@ -327,7 +328,7 @@ export async function refreshResearchEvidenceIfStale({
       body: { ok: true, refreshed: false, lastObservedAt: latestAt.toISOString(), reason: "Evidence is still fresh." },
     };
   }
-  const result = await ingestPublicResearchSources({ pool, businessId, fetchImpl, now });
+  const result = await ingestPublicResearchSources({ pool, businessId, countryCode, fetchImpl, now });
   const refreshed = Boolean(result.body?.sources?.some(source => source.status === "ok"));
   return { ...result, body: { ...result.body, refreshed, refreshAttempted: true } };
 }
