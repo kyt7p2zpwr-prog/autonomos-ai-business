@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS iyzico_checkout_sessions (
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE iyzico_checkout_sessions ADD COLUMN IF NOT EXISTS payment_page_url TEXT;
 CREATE INDEX IF NOT EXISTS idx_iyzico_checkout_sessions_order ON iyzico_checkout_sessions(order_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS payment_events (
