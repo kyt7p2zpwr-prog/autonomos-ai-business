@@ -22,9 +22,10 @@ export async function getPublicCheckoutCatalog({ pool, enabled, privacyNoticeVer
 }
 
 export async function createPublicCheckoutOrder({
-  pool, productId, quantity, termsAccepted, privacyNoticeVersion, expectedPrivacyNoticeVersion
+  pool, productId, quantity, idempotencyKey, termsAccepted, privacyNoticeVersion, expectedPrivacyNoticeVersion
 }) {
   if (!uuidPattern.test(String(productId || ""))) return { status: 400, body: { error: "Geçerli ürün gerekli." } };
+  if (!uuidPattern.test(String(idempotencyKey || ""))) return { status: 400, body: { error: "Geçerli sipariş istek anahtarı gerekli." } };
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10) return { status: 400, body: { error: "Adet 1-10 arasında olmalı." } };
   if (termsAccepted !== true || !expectedPrivacyNoticeVersion || privacyNoticeVersion !== expectedPrivacyNoticeVersion) {
     return { status: 400, body: { error: "Güncel ön bilgilendirme ve sözleşme kabulü gerekli." } };
@@ -32,6 +33,19 @@ export async function createPublicCheckoutOrder({
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const priorResult = await client.query(
+      "SELECT id, product_id, quantity, total_minor, currency, status, created_at FROM orders WHERE idempotency_key = $1 FOR UPDATE",
+      [idempotencyKey]
+    );
+    if (priorResult.rows[0]) {
+      const prior = priorResult.rows[0];
+      if (String(prior.product_id) !== String(productId) || Number(prior.quantity) !== quantity) {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "Sipariş istek anahtarı farklı bir sipariş için daha önce kullanılmış." } };
+      }
+      await client.query("COMMIT");
+      return { status: 200, body: { ok: true, order: prior, reused: true } };
+    }
     const result = await client.query(
       `SELECT p.id, p.business_id, p.name, p.price_minor, p.currency, b.workspace_id
        FROM products p JOIN businesses b ON b.id = p.business_id
@@ -51,10 +65,23 @@ export async function createPublicCheckoutOrder({
       return { status: 409, body: { error: "Ürün fiyatı geçerli değil." } };
     }
     const orderResult = await client.query(
-      "INSERT INTO orders (business_id, product_id, quantity, total_minor, currency) VALUES ($1, $2, $3, $4, $5) RETURNING id, total_minor, currency, status, created_at",
-      [product.business_id, product.id, quantity, totalMinor, product.currency]
+      "INSERT INTO orders (business_id, product_id, quantity, total_minor, currency, idempotency_key) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, product_id, quantity, total_minor, currency, status, created_at",
+      [product.business_id, product.id, quantity, totalMinor, product.currency, idempotencyKey]
     );
-    const order = orderResult.rows[0];
+    let order = orderResult.rows[0];
+    if (!order) {
+      const duplicate = await client.query(
+        "SELECT id, product_id, quantity, total_minor, currency, status, created_at FROM orders WHERE idempotency_key = $1 FOR UPDATE",
+        [idempotencyKey]
+      );
+      order = duplicate.rows[0];
+      if (!order || String(order.product_id) !== String(product.id) || Number(order.quantity) !== quantity) {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "Sipariş isteği çakıştı; lütfen yeniden deneyin." } };
+      }
+      await client.query("COMMIT");
+      return { status: 200, body: { ok: true, order, reused: true } };
+    }
     await client.query(
       "INSERT INTO audit_events (workspace_id, business_id, actor_type, event_type, details) VALUES ($1, $2, 'user', 'public_checkout.order_created', $3::jsonb)",
       [product.workspace_id, product.business_id, JSON.stringify({
