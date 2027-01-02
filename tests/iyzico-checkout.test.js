@@ -65,6 +65,31 @@ test("Checkout Form initialize uses server-side order amount and virtual service
   assert.match(request.options.headers.Authorization, /^IYZWSv2 /);
 });
 
+test("reuses an existing active hosted-payment session instead of initializing a second charge", async () => {
+  const calls = [];
+  const paymentPageUrl = "https://sandbox-cpp.iyzipay.com?token=existing-token-12345678";
+  const pool = { async query(sql, params) {
+    calls.push(sql);
+    if (sql.includes("FROM orders o JOIN products")) return { rows: [{
+      id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
+      product_status: "published", business_status: "selling"
+    }] };
+    if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+      payment_page_url: paymentPageUrl, expires_at: new Date(Date.now() + 600000).toISOString()
+    }] };
+    return { rows: [] };
+  }};
+  const result = await initializeIyziCheckout({
+    pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    fetchImpl: async () => { throw new Error("iyzico must not be called for an active session"); }
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.paymentPageUrl, paymentPageUrl);
+  assert.equal(result.body.reused, true);
+  assert.equal(calls.some(sql => sql.includes("INSERT INTO iyzico_checkout_sessions")), false);
+});
+
 test("Checkout Form accepts iyzico Common Payment Page hosts and rejects untrusted redirects", async () => {
   for (const paymentPageUrl of [
     "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678",
