@@ -22,6 +22,6 @@ for (const page of pages) {
   if (!/^<!doctype html>/i.test(html) || !/<html lang="tr">/i.test(html) || !/<title>[^<]+<\/title>/i.test(html)) {
     throw new Error("Invalid public website document: " + page);
   }
-  if (!html.includes("/site.css")) throw new Error(\`Missing stylesheet link: \${page}\`);
+  if (!html.includes("/site.css")) throw new Error("Missing stylesheet link: " + page);
 }
 console.log("Admin app JavaScript and all public website documents passed structural checks.");
