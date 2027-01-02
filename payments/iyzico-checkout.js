@@ -124,7 +124,7 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
     }
 
     const activeSession = await client.query(
-      `SELECT payment_page_url, expires_at, status FROM iyzico_checkout_sessions
+      `SELECT token, payment_page_url, expires_at, status FROM iyzico_checkout_sessions
        WHERE order_id = $1 AND status IN ('initialized','review')
        ORDER BY created_at DESC LIMIT 1`,
       [order.id]
@@ -139,7 +139,30 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
       if (!sessionExpired && existing.payment_page_url && isAllowedPaymentPageUrl(existing.payment_page_url)) {
         return { status: 200, body: { ok: true, paymentPageUrl: existing.payment_page_url, expiresInSeconds: 1800, reused: true } };
       }
-      return { status: 409, body: { error: "Önceki iyzico ödeme oturumu henüz sağlayıcıdan kesin olarak sonuçlandırılmadı. Çift tahsilat riskini önlemek için yeni ödeme başlatılmadı." } };
+
+      // Local expiry is not proof that the provider checkout has ended. Ask iyzico
+      // for its authoritative result before deciding whether a retry is safe.
+      let reconciliation;
+      try {
+        reconciliation = await completeIyziCheckout({ pool, token: existing.token, env, fetchImpl });
+      } catch {
+        return { status: 503, body: { error: "Önceki ödeme oturumu iyzico üzerinden doğrulanamadı. Çift tahsilat riskini önlemek için yeni ödeme başlatılmadı; daha sonra tekrar deneyin." } };
+      }
+      if (reconciliation.status !== 200) {
+        return { status: 409, body: { error: "Önceki ödeme oturumunun sonucu iyzico tarafından henüz doğrulanamadı. Yeni ödeme başlatılmadı." } };
+      }
+      if (reconciliation.body?.paid) {
+        return { status: 409, body: { error: "Ödeme iyzico tarafından onaylandı; aynı sipariş için yeni tahsilat başlatılamaz." } };
+      }
+      if (reconciliation.body?.pendingReview) {
+        return { status: 409, body: { error: "Ödeme iyzico güvenlik incelemesinde. Sonuçlanmadan yeni tahsilat başlatılamaz." } };
+      }
+      if (reconciliation.body?.paid === false) {
+        // Provider-confirmed failure is terminal for this token; a fresh checkout
+        // can now be initialized against the still-pending order.
+        return initializeIyziCheckout({ pool, orderId, input, ip, env, fetchImpl });
+      }
+      return { status: 409, body: { error: "Önceki ödeme oturumunun sonucu kesin değil. Yeni ödeme başlatılmadı." } };
     }
 
     const amount = toMajor(order.total_minor);
