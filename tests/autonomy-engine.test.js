@@ -52,6 +52,9 @@ function transactionalPool() {
           if (sql.includes("SELECT t.id, t.run_id, t.business_id")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: { opportunities: [] }, prior_results: [], attempts: 0 }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'leased'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, agent_id: agentId, task_type: "market_research", title: "Research", instructions: "Research", input: {}, attempts: 1, lease_expires_at: "later" }] };
           if (sql.includes("UPDATE autonomy_tasks SET status = 'completed'")) return { rows: [{ id: taskId, run_id: runId, business_id: businessId, task_type: "market_research" }] };
+          if (sql.includes("UPDATE autonomy_tasks SET") && sql.includes("last_error = $3")) return { rows: [{
+            id: taskId, run_id: runId, business_id: businessId, task_type: "market_research", status: "queued", attempts: 1
+          }] };
           if (sql.includes("count(*) FILTER")) return { rows: [{ completed: 7, failed: 0, blocked: 0, waiting: 0 }] };
           if (sql.includes("count(*)::int")) return { rows: [{ count: 0 }] };
           return { rows: [] };
@@ -129,12 +132,14 @@ test("requeues a failed worker task immediately while retry attempts remain", as
 
 test("rejects a failed-task report with an expired or mismatched lease", async () => {
   const pool = transactionalPool();
-  const client = await pool.connect();
-  client.query = async (sql) => {
-    pool.calls.push({ sql });
-    if (sql.includes("UPDATE autonomy_tasks SET") && sql.includes("last_error = $3")) return { rows: [] };
-    return { rows: [] };
-  };
+  pool.connect = async () => ({
+    async query(sql) {
+      pool.calls.push({ sql });
+      if (sql.includes("UPDATE autonomy_tasks SET") && sql.includes("last_error = $3")) return { rows: [] };
+      return { rows: [] };
+    },
+    release() {},
+  });
   const result = await failAutonomyTask({ pool, taskId, leaseToken, error: "timeout" });
   assert.equal(result.status, 409);
 });
