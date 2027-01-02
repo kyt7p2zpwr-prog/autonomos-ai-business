@@ -66,6 +66,7 @@ test("refuses unpublished products or businesses not in selling status", async (
   const client = {
     async query(sql) {
       if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("SELECT id, product_id, quantity, total_minor")) return { rows: [] };
       if (sql.includes("SELECT p.id, p.business_id")) return { rows: [] };
       throw new Error("No order should be created");
     },
