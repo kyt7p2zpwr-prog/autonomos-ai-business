@@ -14,6 +14,7 @@ import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease
 import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "./agents/autonomy-engine.js";
 import { setAutonomySchedule, runDueAutonomySchedules } from "./agents/autonomy-scheduler.js";
 import { initializeIyziCheckout, completeIyziCheckout } from "./payments/iyzico-checkout.js";
+import { getPublicCheckoutCatalog, createPublicCheckoutOrder } from "./payments/public-checkout-service.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -209,6 +210,25 @@ const server = http.createServer(async (req, res) => {
         return send(res, result.status, result.body);
       }
       return send(res, 404, { error: "Worker endpoint not found." });
+    }
+    if (req.method === "GET" && url.pathname === "/api/checkout/catalog") {
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ürün kataloğu şu anda kullanılamıyor." });
+      const enabled = process.env.PUBLIC_CHECKOUT_ENABLED === "true" && process.env.IYZICO_CHECKOUT_ENABLED === "true";
+      const result = await getPublicCheckoutCatalog({ pool, enabled, privacyNoticeVersion: process.env.PUBLIC_PRIVACY_NOTICE_VERSION || null });
+      return send(res, result.status, result.body);
+    }
+    if (req.method === "POST" && url.pathname === "/api/checkout/orders") {
+      if (process.env.PUBLIC_CHECKOUT_ENABLED !== "true" || process.env.IYZICO_CHECKOUT_ENABLED !== "true") return send(res, 503, { error: "JARVIS çevrimiçi satış henüz etkinleştirilmedi." });
+      if (!sameOrigin(req)) return send(res, 403, { error: "Sipariş yalnızca JARVIS sitesinden oluşturulabilir." });
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+      const input = await body(req);
+      const result = await createPublicCheckoutOrder({
+        pool, productId: input.productId, quantity: Number(input.quantity),
+        termsAccepted: input.termsAccepted, privacyNoticeVersion: input.privacyNoticeVersion,
+        expectedPrivacyNoticeVersion: process.env.PUBLIC_PRIVACY_NOTICE_VERSION || null
+      });
+      return send(res, result.status, result.body);
     }
     if (req.method === "POST" && url.pathname === "/api/checkout/iyzico/initialize") {
       if (!sameOrigin(req)) return send(res, 403, { error: "Ödeme yalnızca JARVIS sitesinden başlatılabilir." });
