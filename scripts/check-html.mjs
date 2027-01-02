@@ -16,7 +16,7 @@ if (result.status !== 0) {
   process.exit(result.status || 1);
 }
 
-const pages = ["index.html", "services.html", "distance-sales.html", "refund.html", "privacy.html", "kvkk.html", "contact.html"];
+const pages = ["index.html", "services.html", "distance-sales.html", "refund.html", "privacy.html", "kvkk.html", "contact.html", "checkout.html"];
 for (const page of pages) {
   const html = await readFile(new URL("../website/" + page, import.meta.url), "utf8");
   if (!/^<!doctype html>/i.test(html) || !/<html lang="tr">/i.test(html) || !/<title>[^<]+<\/title>/i.test(html)) {
