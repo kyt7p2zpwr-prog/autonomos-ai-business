@@ -7,6 +7,33 @@ function amount(value) {
   }
 }
 
+function netTotalsByCurrency(rows) {
+  const totals = new Map();
+  for (const row of rows) {
+    const currency = String(row.currency || "UNK").trim().toUpperCase();
+    const type = String(row.entry_type || "unknown");
+    const amountValue = amount(row.amount_minor);
+    const bucket = totals.get(currency) || { grossRevenue: 0n, refunds: 0n, fees: 0n, expenses: 0n, taxes: 0n, adjustments: 0n };
+    if (type === "revenue") bucket.grossRevenue += amountValue;
+    else if (type === "refund") bucket.refunds += amountValue;
+    else if (type === "fee") bucket.fees += amountValue;
+    else if (type === "expense") bucket.expenses += amountValue;
+    else if (type === "tax") bucket.taxes += amountValue;
+    else if (type === "adjustment") bucket.adjustments += amountValue;
+    totals.set(currency, bucket);
+  }
+  return [...totals.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, v]) => ({
+    currency,
+    grossRevenueMinor: v.grossRevenue.toString(),
+    refundsMinor: v.refunds.toString(),
+    feesMinor: v.fees.toString(),
+    expensesMinor: v.expenses.toString(),
+    taxesMinor: v.taxes.toString(),
+    adjustmentsExcludedMinor: v.adjustments.toString(),
+    netAfterRecordedRefundsFeesExpensesAndTaxesMinor: (v.grossRevenue - v.refunds - v.fees - v.expenses - v.taxes).toString()
+  }));
+}
+
 function groupedTotals(rows, key) {
   const totals = new Map();
   for (const row of rows) {
@@ -84,6 +111,7 @@ export function buildFinanceReconciliation({ orders = [], paymentEvents = [], le
     },
     verifiedPaymentTotalsByEventType: paymentTotals,
     ledgerTotalsByEntryType: ledgerTotals,
+    ledgerNetTotalsByCurrency: netTotalsByCurrency(ledgerEntries),
     discrepancies,
     verificationNote: "Only payment_events.verified=true records are included in verified-flagged totals. This flag is not proof of provider authenticity by itself; a provider-specific signature/API verification and settlement reconciliation are required before treating any amount as realized revenue.",
   };
