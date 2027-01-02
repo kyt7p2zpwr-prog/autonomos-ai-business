@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS orders (
  quantity INTEGER NOT NULL CHECK (quantity > 0), total_minor BIGINT NOT NULL CHECK (total_minor >= 0),
  currency CHAR(3) NOT NULL DEFAULT 'TRY', status TEXT NOT NULL DEFAULT 'pending'
  CHECK (status IN ('pending','paid','fulfilled','refunded','cancelled','failed')),
- provider_order_id TEXT UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+ provider_order_id TEXT UNIQUE, idempotency_key UUID UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS iyzico_checkout_sessions (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
