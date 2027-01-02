@@ -59,7 +59,18 @@ const workerVersion = "1.1.0";
 async function heartbeat() {
   await request(`${apiBase}/api/worker/autonomy/heartbeat`, { workerId, model, version: workerVersion });
 }
-await heartbeat();
+let heartbeatDelayMs = 2_000;
+while (true) {
+  try {
+    await heartbeat();
+    console.log("JARVIS gateway heartbeat confirmed.");
+    break;
+  } catch (error) {
+    console.error(`Initial worker heartbeat failed; retrying in ${heartbeatDelayMs / 1000}s:`, error.message);
+    await sleep(heartbeatDelayMs);
+    heartbeatDelayMs = Math.min(30_000, heartbeatDelayMs * 2);
+  }
+}
 const heartbeatTimer = setInterval(() => {
   heartbeat().catch(error => console.error("Worker heartbeat failed:", error.message));
 }, 30_000);
