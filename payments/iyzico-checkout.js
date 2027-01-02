@@ -3,6 +3,17 @@ import { createHmac, randomUUID } from "node:crypto";
 const INIT_PATH = "/payment/iyzipos/checkoutform/initialize/auth/ecom";
 const RETRIEVE_PATH = "/payment/iyzipos/checkoutform/auth/ecom/detail";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const checkoutPageHosts = new Set(["sandbox-cpp.iyzipay.com", "cpp.iyzipay.com", "sandbox-api.iyzipay.com", "api.iyzipay.com"]);
+
+function isAllowedPaymentPageUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && checkoutPageHosts.has(url.hostname)
+      && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 export function buildIyziAuthorization({ apiKey, secretKey, uriPath, bodyString, randomKey = randomUUID().replaceAll("-", "") }) {
   if (!apiKey || !secretKey || !uriPath?.startsWith("/")) throw new Error("iyzico API credentials and path are required.");
