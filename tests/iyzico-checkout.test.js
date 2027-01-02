@@ -302,3 +302,29 @@ test("rejects an iyzico payment ID already attached to a different order", async
   assert.equal(result.body.paid, undefined);
   assert.equal(calls.some(sql => sql.includes("UPDATE orders SET status = 'paid'")), false);
 });
+
+
+test("verifies provider callbacks even when the local checkout-session expiry has passed", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+        order_id: orderId, session_status: "initialized",
+        business_id: "123e4567-e89b-42d3-a456-426614174000",
+        total_minor: "99000", currency: "TRY", order_status: "pending",
+        expires_at: new Date(Date.now() - 60000).toISOString()
+      }] };
+      return { rows: [] };
+    }
+  };
+  const fetchImpl = async () => ({ ok: true, json: async () => ({
+    status: "success", paymentStatus: "FAILURE", fraudStatus: -1,
+    basketId: orderId, currency: "TRY", price: 990, paidPrice: 990
+  }) });
+  const result = await completeIyziCheckout({ pool, token: "iyzi-token-12345678", env, fetchImpl });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.paid, false);
+  assert.equal(calls[0].sql.includes("expires_at > now()"), false);
+  assert.equal(calls.some(call => call.sql.includes("SET status = $2")), true);
+});
