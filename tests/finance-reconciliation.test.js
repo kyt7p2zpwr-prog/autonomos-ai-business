@@ -80,3 +80,28 @@ test("finance reconciliation rejects malformed business identifiers", async () =
   });
   assert.equal(sent[0].status, 400);
 });
+
+test("net proceeds subtract recorded refunds, fees, expenses and taxes using integer minor units", () => {
+  const report = buildFinanceReconciliation({
+    orders: [],
+    paymentEvents: [],
+    ledgerEntries: [
+      { entry_type: "revenue", amount_minor: "100000", currency: "TRY" },
+      { entry_type: "refund", amount_minor: "10000", currency: "TRY" },
+      { entry_type: "fee", amount_minor: "2500", currency: "TRY" },
+      { entry_type: "expense", amount_minor: "5000", currency: "TRY" },
+      { entry_type: "tax", amount_minor: "7500", currency: "TRY" },
+      { entry_type: "adjustment", amount_minor: "1000", currency: "TRY" }
+    ]
+  });
+  assert.deepEqual(report.ledgerNetTotalsByCurrency, [{
+    currency: "TRY",
+    grossRevenueMinor: "100000",
+    refundsMinor: "10000",
+    feesMinor: "2500",
+    expensesMinor: "5000",
+    taxesMinor: "7500",
+    adjustmentsExcludedMinor: "1000",
+    netAfterRecordedRefundsFeesExpensesAndTaxesMinor: "75000"
+  }]);
+});
