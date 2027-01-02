@@ -11,7 +11,7 @@ import { refreshResearchEvidenceIfStale } from "./research/public-source-service
 import { createRealAgentProposal } from "./agents/real-proposal-service.js";
 import { listRealAgentProposals, decideRealAgentProposal } from "./agents/proposal-approval-service.js";
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
-import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "./agents/autonomy-engine.js";
+import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, failAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "./agents/autonomy-engine.js";
 import { setAutonomySchedule, runDueAutonomySchedules } from "./agents/autonomy-scheduler.js";
 import { initializeIyziCheckout, completeIyziCheckout } from "./payments/iyzico-checkout.js";
 import { getPublicCheckoutCatalog, createPublicCheckoutOrder } from "./payments/public-checkout-service.js";
@@ -161,6 +161,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === "/api/worker/autonomy/complete") {
         const result = await completeAutonomyTask({ pool, taskId: input.taskId, leaseToken: input.leaseToken, result: input.result });
+        return send(res, result.status, result.body);
+      }
+      if (url.pathname === "/api/worker/autonomy/fail") {
+        const result = await failAutonomyTask({ pool, taskId: input.taskId, leaseToken: input.leaseToken, error: input.error });
         return send(res, result.status, result.body);
       }
       return send(res, 404, { error: "Autonomy worker endpoint not found." });
