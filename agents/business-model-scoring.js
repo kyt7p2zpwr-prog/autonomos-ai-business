@@ -19,18 +19,20 @@ function validRating(value) {
 }
 
 /**
- * Scores only explicit, structured evidence supplied on opportunity.evidence.
- * Expected evidence item: { revenueModel, metrics: { demand, evidence_quality,
- * delivery_readiness, margin_potential, distribution_access, legal_clarity,
- * cost_efficiency } }. Unknown dimensions remain unknown; no default scores.
+ * Scores only structured opportunity evidence linked to stored research rows.
+ * Each item must include sourceEvidenceIds that resolve to research_evidence
+ * records for the same business. This proves provenance linkage, not that a
+ * source independently proves demand; agent ratings remain analytical inputs.
  */
-export function scoreBusinessModels(opportunities = []) {
+export function scoreBusinessModels(opportunities = [], validEvidenceIds = new Set()) {
   const assessments = new Map(BUSINESS_MODEL_TYPES.map(type => [type, []]));
   for (const opportunity of opportunities) {
     const evidence = Array.isArray(opportunity?.evidence) ? opportunity.evidence : [];
     for (const item of evidence) {
       const model = item?.revenueModel || item?.model;
-      if (!assessments.has(model) || !item?.metrics || typeof item.metrics !== "object") continue;
+      const sourceIds = Array.isArray(item?.sourceEvidenceIds) ? item.sourceEvidenceIds : [];
+      const hasStoredSource = sourceIds.some(id => validEvidenceIds.has(id));
+      if (!hasStoredSource || !assessments.has(model) || !item?.metrics || typeof item.metrics !== "object") continue;
       const metrics = {};
       for (const key of Object.keys(WEIGHTS)) {
         if (validRating(item.metrics[key])) metrics[key] = item.metrics[key];
