@@ -232,6 +232,9 @@ test("refreshes when even one configured research source is missing", async () =
           ...WORLD_BANK_INDICATORS.slice(0, -1).map(indicator => ({ source_id: indicator.id + "_tur", latest_observed_at: "2026-12-28T11:00:00.000Z" })),
         ] };
       }
+      if (sql.startsWith("SELECT id, workspace_id FROM businesses")) {
+        return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174000", workspace_id: "123e4567-e89b-42d3-a456-426614174001" }] };
+      }
       return { rowCount: 1, rows: [] };
     },
   };
