@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { ingestNormalizedPaymentWebhook, verifySharedSecretWebhook } from "../payments/webhook-service.js";
+
+const secret = "test-webhook-secret-that-is-at-least-32-bytes";
+const orderId = "123e4567-e89b-42d3-a456-426614174001";
+const event = { orderId, providerEventId: "evt_1001", eventType: "payment.succeeded", amountMinor: 149000, currency: "TRY" };
+const rawBody = JSON.stringify(event);
+const signature = createHmac("sha256", secret).update(rawBody).digest("hex");
+
+test("shared-secret webhook verification rejects tampering and weak secrets", () => {
+  assert.equal(verifySharedSecretWebhook({ rawBody, signature, secret }), true);
+  assert.equal(verifySharedSecretWebhook({ rawBody: rawBody + " ", signature, secret }), false);
+  assert.equal(verifySharedSecretWebhook({ rawBody, signature, secret: "short" }), false);
+});
+
+test("signed successful payment is persisted, order marked paid and gross ledgered", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "pending" }] };
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "payment-event-id" }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const pool = { connect: async () => client };
+  const result = await ingestNormalizedPaymentWebhook({ pool, provider: "example-pay", rawBody, signature, secret });
+  assert.equal(result.status, 202);
+  assert.equal(result.body.verified, true);
+  assert.ok(calls.some(call => call.sql.includes("UPDATE orders SET status = 'paid'")));
+  assert.ok(calls.some(call => call.sql.includes("'revenue'")));
+  assert.ok(calls.some(call => call.sql.includes("payment.webhook_verified")));
+  assert.equal(calls[0].sql, "BEGIN");
+  assert.equal(calls.at(-1).sql, "COMMIT");
+});
+
+test("duplicate provider event is idempotent and does not create a second ledger entry", async () => {
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody, signature, secret });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.duplicate, true);
+  assert.equal(calls.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
+  assert.equal(calls.at(-1), "COMMIT");
+});
+
+test("payment amount mismatch is rejected before event persistence", async () => {
+  const client = {
+    async query(sql) {
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "100", currency: "TRY", status: "pending" }] };
+      throw new Error("Payment event must not be persisted");
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody, signature, secret });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.error.includes("eşleşmiyor"), true);
+});
+
+test("invalid signature is rejected before database access", async () => {
+  const result = await ingestNormalizedPaymentWebhook({
+    pool: { connect: async () => { throw new Error("database must not be touched"); } },
+    provider: "example-pay", rawBody, signature: "0".repeat(64), secret
+  });
+  assert.equal(result.status, 401);
+});
