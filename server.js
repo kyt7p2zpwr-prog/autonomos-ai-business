@@ -13,6 +13,7 @@ import { listRealAgentProposals, decideRealAgentProposal } from "./agents/propos
 import { claimLocalAiJob, completeLocalAiJob, failLocalAiJob, verifyLocalAiLease } from "./ai/local-worker-service.js";
 import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "./agents/autonomy-engine.js";
 import { setAutonomySchedule, runDueAutonomySchedules } from "./agents/autonomy-scheduler.js";
+import { initializeIyziCheckout, completeIyziCheckout } from "./payments/iyzico-checkout.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -44,7 +45,10 @@ async function body(req) {
     if (raw.length > maxBody) throw new Error("İstek boyutu sınırı aşıldı.");
   }
   req.rawBody = raw;
-  const parsed = JSON.parse(raw || "{}");
+  const contentType = String(req.headers["content-type"] || "").toLowerCase();
+  const parsed = contentType.includes("application/x-www-form-urlencoded")
+    ? Object.fromEntries(new URLSearchParams(raw))
+    : JSON.parse(raw || "{}");
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new SyntaxError("JSON nesnesi gerekli.");
   return parsed;
 }
@@ -205,6 +209,32 @@ const server = http.createServer(async (req, res) => {
         return send(res, result.status, result.body);
       }
       return send(res, 404, { error: "Worker endpoint not found." });
+    }
+    if (req.method === "POST" && url.pathname === "/api/checkout/iyzico/initialize") {
+      if (!sameOrigin(req)) return send(res, 403, { error: "Ödeme yalnızca JARVIS sitesinden başlatılabilir." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
+      const input = await body(req);
+      const result = await initializeIyziCheckout({ pool, orderId: input.orderId, input, ip: req.socket.remoteAddress, env: process.env });
+      return send(res, result.status, result.body);
+    }
+    if (req.method === "POST" && url.pathname === "/api/payments/iyzico/callback") {
+      if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Ödeme sonucu şu anda doğrulanamıyor." });
+      if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
+      const input = await body(req);
+      const result = await completeIyziCheckout({ pool, token: String(input.token || ""), env: process.env });
+      const message = result.body?.paid
+        ? "Ödemeniz iyzico üzerinden doğrulandı. Siparişiniz alındı."
+        : result.body?.pendingReview
+          ? "Ödeme sonucu incelemede. Siparişiniz henüz onaylanmadı."
+          : "Ödeme tamamlanamadı veya henüz doğrulanamadı. Lütfen sipariş durumunuzu daha sonra kontrol edin.";
+      res.writeHead(result.status >= 500 ? result.status : 200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        "x-content-type-options": "nosniff"
+      });
+      return res.end(`<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JARVIS ödeme sonucu</title><body style="margin:0;background:#101116;color:#f5f1e8;font:16px system-ui;padding:40px"><main style="max-width:560px;margin:10vh auto;padding:28px;border:1px solid #50483a;border-radius:16px"><h1>JARVIS · Ödeme sonucu</h1><p>${message}</p><a style="color:#e4c98e" href="/">Ana sayfaya dön</a></main></body></html>`);
     }
     if (req.method === "POST" && url.pathname.startsWith("/api/payments/webhook/")) {
       if (!dbConfigured || !pool) return send(res, 503, { error: "Kalıcı veritabanı henüz yapılandırılmadı." });
