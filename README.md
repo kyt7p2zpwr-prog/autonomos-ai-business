@@ -6,7 +6,7 @@ JARVIS! is being converted from a virtual business simulator into a real-world a
 
 The public root URL serves the JARVIS service information site; the legacy simulator/admin UI is preserved at `/app`. Public pages are available at `/hizmetler`, `/mesafeli-satis`, `/iptal-iade`, `/gizlilik`, `/kvkk`, and `/iletisim`.
 
-The current service offer is a draft: three 15–30 second vertical video edits for 990 TRY, based on customer-supplied materials, including basic editing, captions, a simple cover, and one revision. The site explicitly disables checkout and identifies missing seller identity, tax, address, contact, and final legal-policy details. These fields must be completed from verified information before payment-provider review or accepting money. No legal identity, address, tax number, phone, or email is fabricated.
+The current service offer is a draft: three 15–30 second vertical video edits for 990 TRY, based on customer-supplied materials, including basic editing, captions, a simple cover, and one revision. The site explicitly identifies the seller type as an individual seller, consistent with the current iyzico application. It does not invent or publicly expose the applicant's name, address, tax details, phone, or email; those fields remain placeholders until verified against the application and official records. Checkout remains disabled until the individual seller disclosures, tax/invoice process, contact details, final legal notices, and real payment flow are complete.
 
 The previous simulator UI is preserved at `/app`. The public site is code-complete as a review draft, not yet deployed or ready for live checkout. iyzico approval is not guaranteed.
 
