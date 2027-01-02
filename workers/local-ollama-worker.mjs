@@ -55,6 +55,28 @@ async function runInference(messages) {
 
 console.log(`JARVIS local worker started: ${workerId}; model: ${model}`);
 console.log("Worker generates proposal drafts and autonomy analyses only. It cannot execute external actions.");
+const workerVersion = "1.1.0";
+async function heartbeat() {
+  await request(`${apiBase}/api/worker/autonomy/heartbeat`, { workerId, model, version: workerVersion });
+}
+let heartbeatDelayMs = 2_000;
+while (true) {
+  try {
+    await heartbeat();
+    console.log("JARVIS gateway heartbeat confirmed.");
+    break;
+  } catch (error) {
+    console.error(`Initial worker heartbeat failed; retrying in ${heartbeatDelayMs / 1000}s:`, error.message);
+    await sleep(heartbeatDelayMs);
+    heartbeatDelayMs = Math.min(30_000, heartbeatDelayMs * 2);
+  }
+}
+const heartbeatTimer = setInterval(() => {
+  heartbeat().catch(error => console.error("Worker heartbeat failed:", error.message));
+}, 30_000);
+process.on("SIGINT", () => { clearInterval(heartbeatTimer); process.exit(0); });
+process.on("SIGTERM", () => { clearInterval(heartbeatTimer); process.exit(0); });
+
 
 while (true) {
   try {
@@ -80,7 +102,13 @@ while (true) {
         console.log(`Completed autonomy task ${task.id}; no external action was performed.`);
       } catch (error) {
         console.error(`Autonomy task ${task.id} failed:`, error.message);
-        // The lease expires and the server retries it up to the configured attempt limit.
+        try {
+          await request(`${apiBase}/api/worker/autonomy/fail`, {
+            taskId: task.id, leaseToken: task.leaseToken, error: error.message,
+          });
+        } catch (reportError) {
+          console.error("Could not report autonomy task failure; lease will expire automatically:", reportError.message);
+        }
       }
       continue;
     }

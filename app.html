@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101014"><title>JARVIS! — AI İşletme Platformu</title>
+<style>
+:root{--bg:#0d0e12;--panel:#171920;--panel2:#20232c;--line:#303541;--gold:#d9b979;--text:#f4f1e9;--muted:#9da3af;--green:#65d6a0;--red:#ff7e82;--blue:#8ebcff}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#272438 0,transparent 42%),var(--bg);color:var(--text);font:15px Inter,system-ui,-apple-system,sans-serif}header,main{max-width:1180px;margin:auto;padding:18px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);gap:12px;flex-wrap:wrap}h1{margin:0;color:var(--gold);letter-spacing:.08em;font-size:23px}h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:0 0 8px}.sub,.muted,small{color:var(--muted)}.sub{font-size:12px;margin-top:5px}.toolbar{display:flex;gap:7px;flex-wrap:wrap}button{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:9px 13px;border-radius:9px;cursor:pointer;font-weight:600}button:hover{border-color:var(--gold)}button.primary{background:var(--gold);color:#17130b;border-color:var(--gold)}button.danger{color:var(--red)}button:disabled{opacity:.4;cursor:not-allowed}.tabs{display:flex;gap:6px;overflow:auto;padding:15px 0}.tabs button{white-space:nowrap}.tabs button.active{background:var(--gold);color:#17130b;border-color:var(--gold)}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.layout{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}.card{background:linear-gradient(145deg,var(--panel),#14161c);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:12px;min-width:0}.metric{font-size:25px;font-weight:800;color:var(--gold);margin-top:6px}.metric.green{color:var(--green)}.metric.red{color:var(--red)}.label{font-size:12px;color:var(--muted)}.view{display:none}.view.active{display:block}.company{display:flex;gap:12px;align-items:center}.logo{width:42px;height:42px;border-radius:12px;background:#34303a;display:grid;place-items:center;color:var(--gold);font-size:20px;font-weight:800;flex:none}.company .meta{flex:1;min-width:0}.company strong{display:block}.pill{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;color:var(--muted);white-space:nowrap}.bar{height:7px;background:#303541;border-radius:9px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--gold)}.list{display:grid;gap:9px}.item{padding:10px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;align-items:center}.item:last-child{border:0}.item-main{min-width:0}.item-main b{display:block}.item-main small{display:block;margin-top:3px}.good{color:var(--green)}.bad{color:var(--red)}input,select,textarea{width:100%;background:#101218;border:1px solid var(--line);color:var(--text);padding:10px;border-radius:8px;margin:5px 0 10px;font:inherit}label{font-size:12px;color:var(--muted)}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.actions{display:flex;gap:6px;flex-wrap:wrap}.notice{border-left:3px solid var(--gold);padding:10px 12px;background:#242229;border-radius:6px;color:#e6dfd1;font-size:13px;line-height:1.5}.log{max-height:390px;overflow:auto}.logline{padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.45}.logline time{color:var(--muted);font-size:11px}.badge{font-size:10px;color:var(--gold);border:1px solid #66563a;padding:2px 6px;border-radius:5px;margin-right:5px}.hidden{display:none!important}.foot{padding:15px 0 35px;color:var(--muted);font-size:11px;line-height:1.5}.empty{color:var(--muted);padding:16px;text-align:center}@media(max-width:760px){header,main{padding:14px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:1fr}.metric{font-size:22px}.formgrid{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><h1>✦ JARVIS!</h1><div class="sub">AUTONOMOUS AI BUSINESS PLATFORM · REAL OPERATIONS + LEGACY SIMULATOR</div></div><div class="toolbar"><button id="stepBtn" class="primary" onclick="advanceDay()">▶ 1 GÜN İLERLET</button><button id="autoBtn" onclick="toggleAuto()">Otomatik: Kapalı</button><button onclick="exportBackup()">Yedek indir</button><button onclick="$('backupFile').click()">Yedekten yükle</button><input id="backupFile" type="file" accept="application/json,.json" hidden onchange="importBackup(event)"><button onclick="resetSim()" class="danger">Simülasyonu sıfırla</button></div></header>
+<main><div class="notice"><b>Simülasyon modu:</b> Şirketler sanal sermaye ve sanal müşterilerle çalışır. Buradaki gelir gerçek para değildir; gerçek dünyada mesaj, sipariş, ödeme veya şirket kuruluşu yapılmaz.<br><b>Motor durumu:</b> <span id="engineStatus">Sunucu kontrol ediliyor…</span></div>
+<nav class="tabs"><button class="active" data-tab="overview">Dünya</button><button data-tab="companies">Şirketler & Ajanlar</button><button data-tab="market">Pazar</button><button data-tab="ledger">Ekonomi</button><button data-tab="journal">Karar Günlüğü</button><button data-tab="real">Gerçek İşletme</button></nav>
+<section id="overview" class="view active">
+<div class="grid"><div class="card"><div class="label">Simülasyon günü</div><div id="day" class="metric">1</div></div><div class="card"><div class="label">Şirket sayısı</div><div id="companyCount" class="metric">3</div></div><div class="card"><div class="label">Toplam sanal nakit</div><div id="cash" class="metric">₺0</div></div><div class="card"><div class="label">Kümülatif satış</div><div id="sales" class="metric green">₺0</div></div></div>
+<div class="layout"><div><div class="card"><h2>AI şirketleri</h2><div id="overviewCompanies" class="list"></div></div><div class="card"><h2>Son otonom kararlar</h2><div id="recentLog" class="log"></div></div></div><div><div class="card"><h2>Ekonomik görünüm</h2><div class="grid" style="grid-template-columns:1fr 1fr"><div><div class="label">Pazar talebi</div><div id="demand" class="metric">0</div></div><div><div class="label">Rekabet seviyesi</div><div id="competition" class="metric">0</div></div><div><div class="label">Toplam müşteri</div><div id="customers" class="metric">0</div></div><div><div class="label">Girişim fonu</div><div id="ventureFund" class="metric">₺10.000</div></div><div><div class="label">İflas riski</div><div id="risk" class="metric">0%</div></div></div><p class="muted">Her gün ajanlar nakit, talep, fiyat, ürün kalitesi ve rakipleri değerlendirerek kendi şirketleri için karar alır.</p></div><div class="card"><h2>Günün olayı</h2><div id="event" class="notice">Pazar açıldı. İlk kararlar bekleniyor.</div></div></div></div>
+</section>
+<section id="companies" class="view"><div class="layout"><div><div class="card"><h2>Şirket portföyü</h2><div id="companyList" class="list"></div></div><div class="card"><h2>Yeni AI şirketi kur</h2><div class="formgrid"><div><label>Şirket adı</label><input id="newName" placeholder="Örn. Nova Robotics"></div><div><label>Sektör</label><select id="newSector"><option value="software">Yazılım</option><option value="media">Dijital medya</option><option value="commerce">E-ticaret</option><option value="education">Eğitim</option><option value="services">Hizmet</option></select></div><div><label>Başlangıç sermayesi (sanal ₺)</label><input id="newCapital" type="number" value="10000" min="1000"></div><div><label>İş modeli</label><select id="newModel"><option value="subscription">Abonelik</option><option value="oneoff">Tek seferlik satış</option><option value="service">Hizmet</option></select></div></div><button class="primary" onclick="createCompany()">Şirketi kur</button></div></div><div><div class="card"><h2>Ajan organizasyonu</h2><div id="agentInfo"></div></div><div class="card"><h2>Seçili şirket</h2><div id="selectedCompany" class="empty">Bir şirket seç.</div></div></div></div></section>
+<section id="market" class="view"><div class="grid"><div class="card"><div class="label">Yazılım pazarı</div><div id="mSoftware" class="metric">0</div></div><div class="card"><div class="label">Medya pazarı</div><div id="mMedia" class="metric">0</div></div><div class="card"><div class="label">E-ticaret pazarı</div><div id="mCommerce" class="metric">0</div></div><div class="card"><div class="label">Hizmet pazarı</div><div id="mServices" class="metric">0</div></div></div><div class="card"><h2>Pazar koşulları</h2><div id="marketRows" class="list"></div></div><div class="card"><h2>Ürün ve teklif panosu</h2><div id="products" class="list"></div></div></section>
+<section id="ledger" class="view"><div class="grid"><div class="card"><div class="label">Toplam gelir</div><div id="totalRevenue" class="metric green">₺0</div></div><div class="card"><div class="label">Toplam gider</div><div id="totalCosts" class="metric red">₺0</div></div><div class="card"><div class="label">Net ekonomik sonuç</div><div id="netWorth" class="metric">₺0</div></div><div class="card"><div class="label">Kapanan şirket</div><div id="closed" class="metric">0</div></div></div><div class="card"><h2>Son işlemler</h2><div id="transactions" class="list"></div></div></section>
+<section id="journal" class="view"><div class="card"><h2>Otonom karar günlüğü</h2><p class="muted">Her ajan kararını ve sonucunu kaydeder. Simülasyon adımlarında yeni kayıtlar oluşur.</p><div id="allLogs" class="log"></div></div></section>
+<section id="real" class="view">
+<div class="card"><h2>Yönetici girişi</h2><p class="muted">Gerçek işletme kayıtları ve AI önerilerini yönetmek için Render ortamındaki SIM_ACCESS_TOKEN gerekir. Anahtar yalnızca giriş isteğinde gönderilir; tarayıcıda saklanmaz.</p><label>Yönetici erişim anahtarı</label><input id="adminAccessKey" type="password" autocomplete="current-password" placeholder="SIM_ACCESS_TOKEN"><button id="adminLoginBtn" class="primary" onclick="startAdminSession()">Güvenli oturum aç</button><span id="adminSessionStatus" class="muted"></span></div>
+<div class="card"><h2>Gerçek işletme altyapısı</h2><div id="realStatus" class="notice">Veritabanı bağlantısı kontrol ediliyor…</div><div class="actions" style="margin-top:10px"><button onclick="loadRealData()">Durumu yenile</button></div></div>
+<div class="layout"><div>
+<div class="card"><h2>Çalışma alanı</h2><label>Yeni çalışma alanı adı</label><input id="realWorkspaceName" placeholder="JARVIS İşletmeleri"><button class="primary" onclick="createRealWorkspace()">Çalışma alanı oluştur</button><label style="display:block;margin-top:12px">Mevcut çalışma alanı</label><select id="realWorkspaceSelect"></select></div>
+<div class="card"><h2>Gerçek işletme oluştur</h2><label>İşletme adı</label><input id="realBusinessName" placeholder="Yeni girişim adı"><label>Açıklama</label><textarea id="realBusinessDescription" rows="3" placeholder="Çözdüğü müşteri problemi ve ürün fikri"></textarea><button class="primary" onclick="createRealBusiness()">İşletmeyi oluştur ve 6 ajanı başlat</button><p class="muted">Bu kayıt gerçek bir işletme çalışma alanı oluşturur; şirketin resmî kuruluşunu veya ticari sicil kaydını yapmaz.</p><label>İşletme seç</label><select id="realBusinessSelect"></select></div>
+<div class="card"><h2>Gerçek pazar fırsatı kaydet</h2><label>Fırsat başlığı</label><input id="realOpportunityTitle" placeholder="Müşteri problemi / fırsat"><label>Çözülecek problem</label><textarea id="realOpportunityProblem" rows="3"></textarea><label>Hedef müşteri</label><input id="realOpportunityCustomer" placeholder="Kim, hangi sorunu yaşıyor?"><label>Kaynak URL (HTTPS)</label><input id="realOpportunityUrl" type="url" placeholder="https://..."><label>Kaynağın gözlemlendiği tarih</label><input id="realOpportunityDate" type="date"><div class="formgrid"><div><label>Tahmini maliyet (₺)</label><input id="realOpportunityCost" type="number" min="0" step="0.01" value="0"></div><div><label>Önerilen fiyat (₺)</label><input id="realOpportunityPrice" type="number" min="0" step="0.01" value="0"></div></div><button onclick="createRealOpportunity()">Kaynaklı fırsatı kaydet</button><p class="muted">Kayıt araştırma aşamasında kalır. Kaynağın gerçekliği ve talep ayrıca incelenmelidir.</p></div>
+<div class="card"><h2>İş varlığı taslağı (isteğe bağlı)</h2><label>Varlık / teklif adı</label><input id="realProductName" placeholder="Yazılım, API, içerik, lisans, hizmet veya ürün"><label>Teslimat / değer açıklaması</label><textarea id="realProductDescription" rows="3"></textarea><label>Fiyat varsayımı (₺, varsa)</label><input id="realProductPrice" type="number" min="0.01" step="0.01" value="99"><button onclick="createRealProduct()">İş varlığı taslağını kaydet</button><p class="muted">Bu isteğe bağlı planlama kaydıdır; tek başına yayımlama, satış veya ödeme başlatmaz.</p></div>
+</div><div>
+<div class="card"><h2>Gerçek işletmeler</h2><div id="realBusinessList" class="list"><div class="empty">Veritabanı bekleniyor.</div></div></div>
+<div class="card"><h2>Araştırma fırsatları</h2><div id="realOpportunityList" class="list"><div class="empty">Henüz kayıt yok.</div></div></div>
+<div class="card"><h2>Resmî kaynaklardan araştırma verisi</h2><p class="muted">ECB ve Eurostat’ın ücretsiz kamu akışları ile Dünya Bankası’nın ücretsiz makro göstergelerinden veri al. Kaynak, ülke, dönem ve değer bilgilerini sakla. Bunlar pazar bağlamı sağlar; tek başına müşteri talebini kanıtlamaz.</p><button class="primary" onclick="ingestPublicResearch()">Ücretsiz kamu kaynaklarını tara</button><div id="realResearchEvidenceList" class="list" style="margin-top:10px"><div class="empty">Henüz kaynak verisi alınmadı.</div></div></div>
+<div class="card"><h2>İş varlığı kayıtları</h2><div id="realProductList" class="list"><div class="empty">Henüz kayıt yok.</div></div></div>
+<div class="card"><h2>Ajan rolleri</h2><div id="realAgentList" class="list"><div class="empty">İşletme seç.</div></div></div><div class="card"><h2>Otonom çalışma döngüsü</h2><p class="muted">Altı uzman ajan araştırma, fırsat doğrulama, iş modeli, büyüme, gelir ve finans/uyum analizlerini görev kuyruğunda yürütür. Döngü başlarken altı saatten eski kaynak kanıtları otomatik yenilenir. Bu aşama analiz üretir; dış işlem veya para harcaması yapmaz.</p><button class="primary" onclick="startAutonomyCycle()">6 ajanla analiz döngüsünü başlat</button> <button id="pauseAutonomyButton" onclick="pauseAutonomyCycle()" style="display:none">Döngüyü durdur</button><div id="autonomyTaskList" class="list" style="margin-top:12px"><div class="empty">Henüz otonom görev yok.</div></div></div>
+<div class="card"><h2>AI önerileri · yönetici incelemesi</h2><div class="notice">Onay veya ret yalnızca öneri kaydının durumunu ve denetim günlüğünü günceller. Bu işlem dış dünyada harcama, mesaj veya başka bir eylem başlatmaz.</div><div id="realProposalList" class="list" style="margin-top:10px"><div class="empty">İşletme seç.</div></div></div>
+<div class="card"><h2>Sipariş / işlem kayıtları · ödeme alınmadı</h2><div id="realOrderList" class="list"><div class="empty">Henüz sipariş kaydı yok.</div></div></div>
+<div class="card"><h2>Gerçeklik sınırı</h2><div class="notice">Gerçek gelir yalnızca doğrulanmış ödeme sağlayıcısı olayı, sipariş mutabakatı ve teslimat kaydıyla raporlanacak. Bu ekranda henüz ödeme, müşteri edinimi, şirket tescili veya yayımlama yapılmaz.</div></div>
+</div></div>
+</section>
+<div class="foot">JARVIS! AI Business Platform · Legacy Simulator v1.0 · Veriler bu tarayıcıda saklanır (localStorage). Sanal para birimi TL gösterimiyle sunulur; gerçek finansal değer taşımaz. Günlük sanal ekonomi deterministik simülasyonla ilerler. AI anahtarı yapılandırıldığında şirket bazında tek karar veya tek model çağrısıyla beş uzman ajanın koordinasyon toplantısı kullanılabilir. Gerçek dünyada dış işlem yapılmaz.</div>
+</main>
+<script>
+const STORE='jarvis_sim_v1';
+const sectors={software:{name:'Yazılım',demand:78,competition:62,price:1400,cost:420},media:{name:'Dijital medya',demand:82,competition:58,price:850,cost:260},commerce:{name:'E-ticaret',demand:88,competition:76,price:620,cost:390},education:{name:'Eğitim',demand:69,competition:44,price:1100,cost:280},services:{name:'Hizmet',demand:73,competition:51,price:950,cost:370}};
+const names={software:['FlowPilot','Nexa Systems','Orbit Code'],media:['PixelForge','Echo Studio','FrameLab'],commerce:['Mira Market','Northstar Goods','CartNova'],education:['SkillSpring','Mentorix','BrightPath'],services:['Taskora','PrimeWorks','SwiftDesk']};
+const $=id=>document.getElementById(id);let autoTimer=null,selected=null,aiConfigured=false;
+function fresh(){let cs=[];Object.keys(sectors).slice(0,3).forEach((s,i)=>cs.push(makeCo(names[s][i],s,7000+i*1800,i)));return {day:1,companies:cs,logs:[{day:1,company:'JARVIS',agent:'Sistem',text:'Simülasyon ekonomisi başlatıldı. Şirketler ilk stratejilerini belirlemeye hazırlanıyor.'}],tx:[],market:Object.fromEntries(Object.entries(sectors).map(([k,v])=>[k,{demand:v.demand,competition:v.competition}])),totalRevenue:0,totalCosts:0,customers:0,closed:0,ventureFund:10000,lastFoundingDay:0,event:'Yeni pazar açılışı: erken hareket eden şirketler marka bilinirliği kazanabilir.'}}
+function makeCo(name,sector,capital,index){let v=sectors[sector];return {id:'co'+Date.now()+Math.random().toString(16).slice(2),name,sector,cash:Number(capital),revenue:0,costs:0,customers:0,quality:55+index*4,marketing:35+index*5,marketingBudget:0,price:v.price,product:name+' '+({software:'Cloud Suite',media:'Creator Pack',commerce:'Essentials',education:'Academy',services:'Pro Service'}[sector]),model:'subscription',status:'active',strategy:'Pazarı analiz ediyor',lastDecision:'Henüz karar yok',daysAlive:0,share:0,agentMood:'Analitik',founder:'Kurucu ajan',agents:[{role:'CEO / Strateji',goal:'Şirket yönü ve sermaye tahsisi'},{role:'Ürün ajanı',goal:'Ürün kalitesi ve geliştirme'},{role:'Pazarlama ajanı',goal:'Talep ve marka bilinirliği'},{role:'Satış ajanı',goal:'Fiyat ve müşteri dönüşümü'},{role:'Finans ajanı',goal:'Nakit akışı ve maliyet kontrolü'}]}}
+let state;try{state=JSON.parse(localStorage.getItem(STORE))||fresh();if(typeof state.ventureFund!=='number')state.ventureFund=10000;if(typeof state.lastFoundingDay!=='number')state.lastFoundingDay=0}catch(e){state=fresh()}
+function save(){try{localStorage.setItem(STORE,JSON.stringify(state));return true}catch(e){stopAuto();alert('Tarayıcı depolaması dolu veya kullanılamıyor. Önce Yedek indir ile kayıtlarını dışa aktar.');return false}}
+function money(n){return '₺'+Math.round(n||0).toLocaleString('tr-TR')}
+function log(c,a,t){state.logs.unshift({day:state.day,company:c,agent:a,text:t});if(state.logs.length>250)state.logs.length=250}
+function tx(c,type,amount,desc){state.tx.unshift({day:state.day,company:c,type,amount,desc});if(state.tx.length>150)state.tx.length=150;if(type==='gelir')state.totalRevenue+=amount;else state.totalCosts+=amount}
+function advanceDay(){if(!state.companies.some(c=>c.status==='active')&&state.ventureFund<5000){alert('Aktif şirket ve yeterli girişim fonu kalmadı. Simülasyonu sıfırlayarak yeni bir dünya başlat.');return}state.day++;let keys=Object.keys(state.market);keys.forEach(k=>{let m=state.market[k];m.demand=Math.max(25,Math.min(100,m.demand+(Math.random()*8-3.5)));m.competition=Math.max(20,Math.min(95,m.competition+(Math.random()*4-1.2)))});
+runFounderAgent();
+state.event=pick(['Bir sosyal medya trendi pazara yeni talep getirdi.','Tedarik maliyetleri yükseldi; verimli şirketler avantajlı.','Yeni rakipler pazara girdi. Fiyat rekabeti arttı.','Müşteriler ürün kalitesine daha fazla önem veriyor.','Ekonomik iyimserlik arttı; satın alma eğilimi yükseldi.','Pazarda durgunluk: pazarlama verimliliği kritik.']);
+let active=state.companies.filter(c=>c.status==='active');active.forEach(c=>runCompany(c,active.length));let cash=active.reduce((s,c)=>s+c.cash,0);active.forEach(c=>{c.share= cash?c.cash/cash*100:0});save();render()}
+function runCompany(c,count){
+ const m=state.market[c.sector],s=sectors[c.sector];
+ const rivals=state.companies.filter(x=>x.status==='active'&&x.sector===c.sector&&x.id!==c.id);
+ const rivalPressure=Math.min(35,rivals.length*6);
+ const rivalPrice=rivals.length?rivals.reduce((n,x)=>n+x.price,0)/rivals.length:s.price;
+ const cashStart=c.cash;
+ // 1) Finance agent: set a conservative daily spending envelope.
+ const reserveTarget=s.cost*5;
+ const financeMode=c.cash<reserveTarget?'cash-defence':'balanced-growth';
+ const spendCap=Math.max(0,Math.min(c.cash*.06,s.cost*2.5));
+ log(c.name,'Finans ajanı',financeMode==='cash-defence'?'Nakit rezervi düşük. Yeni yatırım ve pazarlama harcamaları sınırlandırıldı.':'Günlük harcama tavanı '+money(spendCap)+' olarak belirlendi.');
+ // 2) CEO agent: choose a company-wide strategy from market conditions.
+ let strategy;
+ if(c.cash<reserveTarget)strategy='Nakit koruma';
+ else if(m.demand>75&&m.competition<70)strategy='Talep fırsatını büyüt';
+ else if(m.competition>75)strategy='Farklılaşma ve kalite';
+ else strategy='Kontrollü pazar büyümesi';
+ c.strategy=strategy;
+ log(c.name,'CEO / Strateji ajanı','Pazar talebi '+Math.round(m.demand)+'/100, rekabet '+Math.round(m.competition)+'/100. Strateji: '+strategy+'.');
+ // 3) Product agent: improve quality only when the company can afford it.
+ let productSpend=0;
+ if(c.quality<88&&c.cash>reserveTarget+s.cost*2&&spendCap>=s.cost*.8){
+  productSpend=Math.min(Math.round(s.cost*.8),Math.round(spendCap*.45));
+  c.quality=Math.min(95,c.quality+2);
+  c.cash-=productSpend;c.costs+=productSpend;tx(c.name,'gider',productSpend,'Ürün kalite geliştirme');
+  log(c.name,'Ürün ajanı','Ürün kalitesi '+c.quality+'/100 seviyesine çıkarıldı; yatırım '+money(productSpend)+'.');
+ }else{
+  log(c.name,'Ürün ajanı',c.quality>=88?'Ürün kalitesi rekabetçi seviyede; yatırım ertelendi.':'Nakit rezervini korumak için ürün yatırımı ertelendi.');
+ }
+ // 4) Marketing agent: adjust reach and buy a bounded campaign when affordable.
+ let marketingSpend=0;
+ const targetMarketing=m.demand>70?Math.min(82,55+Math.round((m.demand-70)*.7)):Math.max(25,45-Math.round((70-m.demand)*.5));
+ if(c.cash>reserveTarget&&spendCap>0){
+  if(c.marketing<targetMarketing){
+   const bump=Math.min(5,targetMarketing-c.marketing);
+   marketingSpend=Math.min(Math.round(s.cost*.65),Math.round(spendCap*.4));
+   if(marketingSpend>0){c.marketing=Math.min(90,c.marketing+bump);c.cash-=marketingSpend;c.costs+=marketingSpend;tx(c.name,'gider',marketingSpend,'Pazarlama kampanyası');}
+  }else if(c.marketing>targetMarketing+12)c.marketing=Math.max(20,c.marketing-3);
+ }
+ log(c.name,'Pazarlama ajanı',marketingSpend?'Pazarlama '+c.marketing+'/100 seviyesine ayarlandı; kampanya '+money(marketingSpend)+'.':'Pazarlama bütçesi korunarak '+c.marketing+'/100 seviyesinde tutuldu.');
+ // 5) Sales agent: set a bounded price using demand, margin and rival positioning.
+ const reference=s.price;
+ const desired=reference*(m.demand>78?1.06:m.demand<45?.91:1);
+ const competitive=rivals.length?(.65*desired+.35*rivalPrice):desired;
+ const floor=s.cost*1.28;
+ const ceiling=reference*1.8;
+ const nextPrice=Math.max(floor,Math.min(ceiling,competitive));
+ c.price=Math.round(c.price*.35+nextPrice*.65);
+ log(c.name,'Satış ajanı','Fiyat '+money(c.price)+' olarak ayarlandı; '+rivals.length+' rakip ve pazar talebi dikkate alındı.');
+ // Resolve the virtual market after all five agents have acted.
+ const priceFactor=Math.max(.22,1-Math.abs(c.price-reference)/Math.max(reference,1)*.62);
+ const qualityFactor=.5+c.quality/115;
+ const marketingFactor=.55+c.marketing/120;
+ const conversion=(m.demand/75)*priceFactor*qualityFactor*marketingFactor*(1-rivalPressure/100);
+ const buyers=Math.max(0,Math.round((2+Math.random()*5)*conversion));
+ const unitCost=s.cost*(1+(Math.random()*.12));
+ const revenue=buyers*c.price;
+ const variable=buyers*unitCost;
+ const overhead=Math.round(145+c.marketing*1.8);
+ const operatingCost=Math.round(variable+overhead);
+ c.cash+=revenue-operatingCost;c.revenue+=revenue;c.costs+=operatingCost;c.customers+=buyers;
+ state.customers+=buyers;
+ if(revenue>0){tx(c.name,'gelir',revenue,buyers+' sanal müşteri / '+c.product);tx(c.name,'gider',operatingCost,'Üretim ve günlük operasyon');}
+ else tx(c.name,'gider',overhead,'Günlük sabit operasyon');
+ const net=revenue-operatingCost-productSpend-marketingSpend;
+ log(c.name,'Pazar sonucu',buyers+' sanal müşteri; '+money(revenue)+' sanal gelir; gün neti '+money(net)+'. Başlangıç nakdi '+money(cashStart)+'.');
+ c.lastDecision='5 ajanlı günlük kurul tamamlandı: '+strategy;
+ c.daysAlive++;
+ if(c.cash< -s.cost*4){c.status='bankrupt';state.closed++;log(c.name,'Sistem','Şirketin sanal nakdi tükendi; iflas ederek simülasyondan çıktı.');}
+}
+function runFounderAgent(){if(state.day-state.lastFoundingDay<5||state.ventureFund<5000)return;const open=Object.keys(sectors).filter(k=>!state.companies.some(c=>c.status==='active'&&c.sector===k));if(!open.length){log('JARVIS','Kurucu ajan','Tüm sektörlerde aktif şirket var. Yeni girişim fırsatı beklemeye alındı.');state.lastFoundingDay=state.day;return}const ranked=open.map(k=>({sector:k,score:state.market[k].demand-state.market[k].competition*.55})).sort((a,b)=>b.score-a.score);const chosen=ranked[0];if(chosen.score<35){log('JARVIS','Kurucu ajan','Yeni şirket kurmak için pazar fırsatı yeterli değil; sermaye korundu.');state.lastFoundingDay=state.day;return}const seed=5000;const labels={software:['Nova','Stack','Cobalt'],media:['Luma','Frame','Signal'],commerce:['Morrow','Nook','Vanta'],education:['Atlas','Pioneer','Sage'],services:['Vertex','Relay','Keystone']};const name=pick(labels[chosen.sector])+' '+pick(['Labs','Works','Collective','Ventures']);if(state.companies.some(c=>c.name.toLowerCase()===name.toLowerCase()))return;state.ventureFund-=seed;const company=makeCo(name,chosen.sector,seed,state.companies.length);company.founder='Otonom kurucu ajan';company.product=name+' '+sectors[chosen.sector].name+' ürünü';state.companies.push(company);state.lastFoundingDay=state.day;log(name,'Kurucu ajan','Pazar araştırması tamamlandı. '+sectors[chosen.sector].name+' sektöründeki fırsat puanı '+Math.round(chosen.score)+'/100. '+money(seed)+' sanal başlangıç sermayesi tahsis edilerek şirket kuruldu. Kalan girişim fonu: '+money(state.ventureFund)+'.')}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+function createCompany(){let name=$('newName').value.trim();let sector=$('newSector').value;let capital=Number($('newCapital').value);if(!name||capital<1000){alert('Şirket adı ve en az 1.000 sanal TL sermaye gir.');return}if(state.companies.some(c=>c.name.toLowerCase()===name.toLowerCase())){alert('Bu isimde bir şirket var.');return}let c=makeCo(name,sector,capital,state.companies.length);c.model=$('newModel').value;c.product=name+' '+sectors[sector].name+' ürünü';state.companies.push(c);log(name,'Kurucu ajan','Şirket kuruldu. '+money(capital)+' sanal sermaye ile '+sectors[sector].name+' pazarına girdi.');$('newName').value='';save();render();selectCompany(c.id)}
+function selectCompany(id){selected=id;render()}
+function resetSim(){if(!confirm('Tüm simülasyon kayıtları silinip başlangıç dünyası yeniden kurulacak. Emin misin?'))return;stopAuto();state=fresh();selected=null;save();render()}
+function toggleAuto(){if(autoTimer){stopAuto();return}if(document.hidden)return;autoTimer=setInterval(advanceDay,5000);$('autoBtn').textContent='Otomatik: Açık';$('autoBtn').classList.add('primary')}
+function stopAuto(){if(autoTimer)clearInterval(autoTimer);autoTimer=null;$('autoBtn').textContent='Otomatik: Kapalı';$('autoBtn').classList.remove('primary')}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&autoTimer)stopAuto()});
+function exportBackup(){const payload={format:'jarvis-ai-business-backup',version:1,exportedAt:new Date().toISOString(),state};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='jarvis-sim-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url);log('JARVIS','Yedekleme ajanı','Simülasyon yedeği dışa aktarıldı.')}
+function importBackup(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const payload=JSON.parse(String(reader.result));const candidate=payload&&payload.format==='jarvis-ai-business-backup'?payload.state:payload;if(!candidate||!Number.isInteger(candidate.day)||!Array.isArray(candidate.companies)||!Array.isArray(candidate.logs)||!Array.isArray(candidate.tx)||!candidate.market||typeof candidate.totalRevenue!=='number'||typeof candidate.totalCosts!=='number')throw new Error('Yedek dosyası JARVIS simülasyon formatında değil.');if(!confirm('Mevcut simülasyonun üzerine yedek dosyasındaki kayıtlar yüklenecek. Devam edilsin mi?'))return;stopAuto();state=candidate;selected=null;save();render();alert('Yedek başarıyla yüklendi.')}catch(e){alert(e.message||'Yedek dosyası okunamadı.')}finally{$('backupFile').value=''}};reader.onerror=()=>alert('Dosya okunamadı.');reader.readAsText(file)}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$(b.dataset.tab).classList.add('active')});
+function render(){let active=state.companies.filter(c=>c.status==='active');$('day').textContent=state.day;$('companyCount').textContent=active.length;$('cash').textContent=money(active.reduce((s,c)=>s+c.cash,0));$('sales').textContent=money(state.totalRevenue);$('customers').textContent=state.customers;$('ventureFund').textContent=money(state.ventureFund);$('closed').textContent=state.closed;$('totalRevenue').textContent=money(state.totalRevenue);$('totalCosts').textContent=money(state.totalCosts);$('netWorth').textContent=money(state.totalRevenue-state.totalCosts);$('event').textContent=state.event;$('demand').textContent=Math.round(Object.values(state.market).reduce((s,m)=>s+m.demand,0)/5)+'/100';$('competition').textContent=Math.round(Object.values(state.market).reduce((s,m)=>s+m.competition,0)/5)+'/100';$('risk').textContent=active.length?Math.round(active.filter(c=>c.cash<1500).length/active.length*100)+'%':'100%';
+$('overviewCompanies').innerHTML=active.map(c=>'<div class="item"><div class="company"><div class="logo">'+esc(c.name[0])+'</div><div class="meta"><strong>'+esc(c.name)+'</strong><small>'+sectors[c.sector].name+' · '+esc(c.strategy)+'</small></div></div><b>'+money(c.cash)+'</b></div>').join('')||'<div class="empty">Aktif şirket bulunmuyor.</div>';
+$('companyList').innerHTML=state.companies.map(c=>'<div class="item"><div class="company"><div class="logo">'+esc(c.name[0])+'</div><div class="meta"><strong>'+esc(c.name)+' <span class="pill">'+(c.status==='active'?'Aktif':'İflas')+'</span></strong><small>'+sectors[c.sector].name+' · '+c.customers+' müşteri · '+money(c.revenue)+' satış</small></div></div><div class="actions"><b>'+money(c.cash)+'</b><button onclick="selectCompany(\''+c.id+'\')">İncele</button></div></div>').join('');
+$('agentInfo').innerHTML='<div class="list"><div class="item"><div><b>Kurucu / Girişim ajanı</b><small>Her 5 simülasyon gününde boş sektörleri araştırır, fırsat puanı çıkarır ve sanal girişim fonundan sermaye ayırır.</small></div><span class="pill">Otonom kurucu</span></div>'+['CEO / Strateji','Ürün ajanı','Pazarlama ajanı','Satış ajanı','Finans ajanı'].map((x,i)=>'<div class="item"><div><b>'+x+'</b><small>'+['Pazar konumlandırması ve sermaye tahsisi','Ürün kalitesi ve yenilik','Talep yaratma ve büyüme','Fiyatlandırma ve müşteri kazanımı','Nakit akışı ve risk yönetimi'][i]+'</small></div><span class="pill">Günlük politika</span></div>').join('')+'</div>';
+let c=state.companies.find(x=>x.id===selected);$('selectedCompany').innerHTML=c?'<div class="company"><div class="logo">'+esc(c.name[0])+'</div><div class="meta"><strong>'+esc(c.name)+'</strong><small>'+sectors[c.sector].name+' · '+c.status+'</small></div></div><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><small>Nakit</small><h3>'+money(c.cash)+'</h3></div><div><small>Satış</small><h3>'+money(c.revenue)+'</h3></div><div><small>Kalite</small><h3>'+c.quality+'/100</h3></div><div><small>Pazarlama etkinliği</small><h3>'+c.marketing+'/100</h3></div><div><small>Sanal pazarlama bütçesi</small><h3>'+money(c.marketingBudget||0)+'</h3></div><div><small>Fiyat</small><h3>'+money(c.price)+'</h3></div><div><small>Müşteri</small><h3>'+c.customers+'</h3></div></div><p class="muted">Strateji: '+esc(c.strategy)+'</p><p class="muted">Son karar: '+esc(c.lastDecision)+'</p><button class="primary" onclick="requestAiDecision()" '+(aiConfigured&&c.status==='active'?'':'disabled')+'>'+(aiConfigured?'Tek AI kararı al':'Tek AI kararı · model bekleniyor')+'</button><button onclick="requestAgentRound()" '+(aiConfigured&&c.status==='active'?'':'disabled')+'>5 ajanlı AI toplantısı</button><h3>Ajanlar</h3>'+c.agents.map(a=>'<div class="item"><span>'+a.role+'</span><small>'+a.goal+'</small></div>').join(''):'<div class="empty">Bir şirket seç.</div>';
+Object.keys(sectors).forEach(k=>{let id={software:'mSoftware',media:'mMedia',commerce:'mCommerce',services:'mServices'}[k];if(id)$(id).textContent=Math.round(state.market[k].demand)+'/100'});
+$('marketRows').innerHTML=Object.keys(sectors).map(k=>'<div class="item"><div class="item-main"><b>'+sectors[k].name+'</b><small>Talep '+Math.round(state.market[k].demand)+' / Rekabet '+Math.round(state.market[k].competition)+'</small><div class="bar"><i style="width:'+state.market[k].demand+'%"></i></div></div><span class="pill">Referans fiyat '+money(sectors[k].price)+'</span></div>').join('');
+$('products').innerHTML=state.companies.map(c=>'<div class="item"><div class="item-main"><b>'+esc(c.product)+'</b><small>'+esc(c.name)+' · '+sectors[c.sector].name+'</small></div><b>'+money(c.price)+'</b></div>').join('');
+$('transactions').innerHTML=state.tx.slice(0,35).map(t=>'<div class="item"><div class="item-main"><b>'+esc(t.company)+' · '+esc(t.desc)+'</b><small>Gün '+t.day+'</small></div><b class="'+(t.type==='gelir'?'good':'bad')+'">'+(t.type==='gelir'?'+':'−')+money(t.amount)+'</b></div>').join('')||'<div class="empty">Henüz işlem yok. Bir gün ilerlet.</div>';
+const logs=state.logs.slice(0,45).map(l=>'<div class="logline"><time>Gün '+l.day+' · '+esc(l.company)+'</time><br><span class="badge">'+esc(l.agent)+'</span>'+esc(l.text)+'</div>').join('');$('recentLog').innerHTML=logs||'<div class="empty">Karar yok.</div>';$('allLogs').innerHTML=logs||'<div class="empty">Karar yok.</div>'}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function checkEngine(){const el=$('engineStatus');try{const r=await fetch('/api/health',{headers:{accept:'application/json'},cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();aiConfigured=Boolean(d.ok&&d.aiConfigured);if(d.ok&&d.aiConfigured){el.textContent='Sunucu canlı · AI sağlayıcısı yapılandırılmış ('+d.model+').';}else if(d.ok){el.textContent='Sunucu canlı · gerçek AI modeli henüz bağlanmadı; simülasyon kural tabanlı çalışıyor.';}else{el.textContent='Sunucu yanıt verdi ancak sağlık kontrolü başarısız.';}}catch(e){aiConfigured=false;el.textContent='AI sunucusuna erişilemiyor; simülasyon yerel kurallarla çalışıyor.';}render();}
+
+async function requestAgentRound(){
+ const c=state.companies.find(x=>x.id===selected);
+ if(!c||c.status!=='active'||!aiConfigured)return;
+ const buttons=document.querySelectorAll('#selectedCompany button');
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  const session=await fetch('/api/session',{method:'GET',credentials:'same-origin',cache:'no-store'});
+  if(!session.ok)throw new Error('Güvenli oturum açılamadı ('+session.status+').');
+  const competitors=state.companies.filter(x=>x.status==='active'&&x.sector===c.sector&&x.id!==c.id).map(x=>({name:x.name,price:x.price,quality:x.quality,customers:x.customers}));
+  const response=await fetch('/api/agent/round',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({company:{name:c.name,sector:sectors[c.sector].name,cash:c.cash,price:c.price,quality:c.quality,marketing:c.marketing,customers:c.customers,product:c.product,strategy:c.strategy,revenue:c.revenue,costs:c.costs},market:state.market[c.sector],competitors})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Ajan toplantısı tamamlanamadı.');
+  for(const d of data.decisions){
+   const a=d.action;
+   if(a.type==='price')c.price=Math.max(Math.round(sectors[c.sector].price*.5),Math.min(Math.round(sectors[c.sector].price*2),Math.round(a.value)));
+   else if(a.type==='marketing'){const units=Math.round(a.value);c.marketingBudget=(c.marketingBudget||0)+units;a.note+=' (Simülasyona eklenen sanal bütçe: '+units+' birim; gerçek harcama değildir.)';}
+   else if(a.type==='product')c.quality=Math.max(30,Math.min(100,Math.round(a.value)));
+   if(d.role==='CEO / Strateji')c.strategy=d.decision;
+   log(c.name,d.role,d.decision+' — '+d.reasoning+' | Eylem: '+a.note+' | Risk: '+d.risk+' | KPI: '+(d.kpi||'belirtilmedi'));
+  }
+  c.lastDecision='5 ajan koordinasyon toplantısı tamamlandı';
+  save();render();alert('Beş uzman ajan karar üretti ve sınırları doğrulandı. Sonuçlar karar günlüğüne kaydedildi.');
+ }catch(e){alert(e.message||'Ajan toplantısı tamamlanamadı.');}
+ finally{render();}
+}
+async function requestAiDecision(){
+ const c=state.companies.find(x=>x.id===selected);
+ if(!c||c.status!=='active'||!aiConfigured)return;
+ const btn=document.querySelector('#selectedCompany button.primary');
+ if(btn)btn.disabled=true;
+ try{
+  const session=await fetch('/api/session',{method:'GET',credentials:'same-origin',cache:'no-store'});
+  if(!session.ok)throw new Error('Güvenli oturum açılamadı ('+session.status+').');
+  const competitors=state.companies.filter(x=>x.status==='active'&&x.sector===c.sector&&x.id!==c.id).map(x=>({name:x.name,price:x.price,quality:x.quality,customers:x.customers}));
+  const response=await fetch('/api/agent/decide',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({role:'CEO / Strateji',company:{name:c.name,sector:sectors[c.sector].name,cash:c.cash,price:c.price,quality:c.quality,marketing:c.marketing,customers:c.customers,product:c.product,strategy:c.strategy},market:state.market[c.sector],competitors})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'AI kararı alınamadı.');
+  const d=data.decision,action=d.action;
+  if(action.type==='price')c.price=Math.max(Math.round(sectors[c.sector].price*.5),Math.min(Math.round(sectors[c.sector].price*2),Math.round(action.value)));
+  else if(action.type==='marketing'){const units=Math.round(action.value);c.marketingBudget=(c.marketingBudget||0)+units;action.note+=' (Simülasyona eklenen sanal bütçe: '+units+' birim; gerçek harcama değildir.)';}
+  else if(action.type==='product')c.quality=Math.max(30,Math.min(100,Math.round(action.value)));
+  c.strategy=d.decision;c.lastDecision=d.decision;
+  log(c.name,'Jarvis AI',d.decision+' — '+d.reasoning+' | Eylem: '+action.note+' | Risk: '+d.risk);
+  save();render();alert('Jarvis AI kararı uygulandı: '+d.decision+'\n'+action.note);
+ }catch(e){alert(e.message||'AI kararı alınamadı.');}
+ finally{render();}
+}
+let realWorkspaces=[],realBusinesses=[],realOpportunities=[],realResearchEvidence=[],realProducts=[],realAgents=[],realOrders=[],realProposals=[],realAutonomyTasks=[],selectedRealBusiness='',activeAutonomyRunId='';
+async function realRequest(path,method='GET',payload){
+ const session=await fetch('/api/session',{method:'GET',credentials:'same-origin',cache:'no-store'});
+ if(!session.ok)throw new Error('Güvenli oturum açılamadı ('+session.status+').');
+ const options={method,credentials:'same-origin',cache:'no-store',headers:{accept:'application/json'}};
+ if(payload!==undefined){options.headers['content-type']='application/json';options.body=JSON.stringify(payload);}
+ const response=await fetch(path,options);let data={};try{data=await response.json()}catch{}
+ if(!response.ok)throw new Error(data.error||'İşlem tamamlanamadı ('+response.status+').');
+ return data;
+}
+function setRealControlsEnabled(enabled){document.querySelectorAll('#real input,#real textarea,#real select,#real button').forEach(el=>{if(!['adminAccessKey','adminLoginBtn'].includes(el.id)&&el.getAttribute('onclick')!=='loadRealData()')el.disabled=!enabled;});}
+function realMoney(minor){return '₺'+(Number(minor||0)/100).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function renderRealData(){
+ const ws=$('realWorkspaceSelect'),bs=$('realBusinessSelect');
+ ws.innerHTML=realWorkspaces.map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join('');
+ if(realWorkspaces.length&&!realWorkspaces.some(w=>w.id===ws.value))ws.value=realWorkspaces[0].id;
+ bs.innerHTML=realBusinesses.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+' · '+esc(b.status)+'</option>').join('');
+ if(realBusinesses.length&&!realBusinesses.some(b=>b.id===selectedRealBusiness))selectedRealBusiness=realBusinesses[0].id;
+ bs.value=selectedRealBusiness||'';
+ $('realBusinessList').innerHTML=realBusinesses.map(b=>'<div class="item"><div class="item-main"><b>'+esc(b.name)+'</b><small>'+esc(b.status)+' · '+esc(b.legal_status)+'</small></div><span class="pill">6 ajan kaydı</span></div>').join('')||'<div class="empty">Henüz gerçek işletme kaydı yok.</div>';
+ $('realOpportunityList').innerHTML=realOpportunities.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.title)+'</b><small>'+esc(o.target_customer)+' · '+esc(o.status)+' · '+(Array.isArray(o.evidence)?o.evidence.length:0)+' kaynak</small></div></div>').join('')||'<div class="empty">Seçili işletmede araştırma fırsatı yok.</div>';
+ $('realResearchEvidenceList').innerHTML=realResearchEvidence.map(e=>'<div class="item"><div class="item-main"><b>'+esc(e.title)+'</b><small>'+esc(e.publisher)+' · '+esc(e.published_at||'Yayın tarihi belirtilmemiş')+' · gözlem: '+esc(e.observed_at)+'</small><small>'+esc(e.excerpt||'Özet yok.')+'</small><a href="'+esc(e.source_url)+'" target="_blank" rel="noopener noreferrer">Kaynağı aç</a></div></div>').join('')||'<div class="empty">Henüz kaynak verisi yok. Ücretsiz kamu kaynaklarını tarayabilirsin.</div>';
+ $('realProductList').innerHTML=realProducts.map(p=>{const publicPath=typeof p.public_url==='string'&&/^\/store\/[0-9a-f-]{36}$/i.test(p.public_url)?p.public_url:'';const action=p.status==='published'&&publicPath?'<a href="'+esc(publicPath)+'" target="_blank" rel="noopener">Ürün sayfasını aç</a>':(['draft','ready'].includes(p.status)?'<button class="primary" onclick="publishRealProduct(\''+esc(p.id)+'\')">Yayımla</button>':'');return '<div class="item"><div class="item-main"><b>'+esc(p.name)+'</b><small>'+esc(p.status)+' · '+(p.status==='published'?'herkese açık sayfa': 'ürün kaydı')+'</small></div><div class="actions"><b>'+realMoney(p.price_minor)+'</b>'+action+'</div></div>';}).join('')||'<div class="empty">Seçili işletmede iş varlığı kaydı yok.</div>';
+ $('realAgentList').innerHTML=realAgents.map(a=>'<div class="item"><div class="item-main"><b>'+esc(a.role)+'</b><small>'+esc(a.status)+' · rol kaydı; henüz çalışan AI ajanı değil</small></div></div>').join('')||'<div class="empty">Seçili işletmede ajan rolü yok.</div>';
+ const activeTask=realAutonomyTasks.find(t=>t.run_status==='running'||t.run_status==='paused');
+ activeAutonomyRunId=activeTask?.run_id||'';
+ const pauseButton=$('pauseAutonomyButton');
+ if(pauseButton){pauseButton.style.display=activeAutonomyRunId?'inline-flex':'none';pauseButton.textContent=activeTask?.run_status==='paused'?'Devam ettir':'Döngüyü durdur';pauseButton.onclick=activeTask?.run_status==='paused'?resumeAutonomyCycle:pauseAutonomyCycle;}
+ $('autonomyTaskList').innerHTML=realAutonomyTasks.map(t=>{const detail=t.result?.content||t.last_error||'Görev sırada; yerel AI worker bekleniyor.';return '<div class="item"><div class="item-main"><b>'+esc(t.title)+'</b><small>'+esc(t.task_type)+' · '+esc(t.status)+' · deneme '+esc(t.attempts)+'</small><small>'+esc(detail)+'</small></div></div>';}).join('')||'<div class="empty">Henüz otonom görev yok.</div>';
+ $('realProposalList').innerHTML=realProposals.map(p=>{const v=p.payload||{};const title=v.title||p.action_type;const rationale=v.rationale||'Açıklama bulunmuyor.';const cost=realMoney(v.estimatedCostMinor||0);const actions=p.status==='pending'?'<div class="actions"><button class="primary" onclick="reviewRealProposal(\''+esc(p.id)+'\',\'approve\')">Onayla</button><button class="danger" onclick="reviewRealProposal(\''+esc(p.id)+'\',\'reject\')">Reddet</button></div>':'';return '<div class="item" style="align-items:flex-start"><div class="item-main"><b>'+esc(title)+'</b><small>'+esc(p.agent_role||'AI ajanı')+' · '+esc(p.action_type)+' · risk: '+esc(p.risk_level)+' · '+esc(p.status)+' · tahmini maliyet: '+cost+'</small><small>'+esc(rationale)+'</small>'+actions+'</div></div>';}).join('')||'<div class="empty">Bu işletme için bekleyen AI önerisi yok. Önce gerçek AI sağlayıcısını bağlayıp öneri üretmek gerekir.</div>';
+ $('realOrderList').innerHTML=realOrders.map(o=>'<div class="item"><div class="item-main"><b>'+esc(o.product_name)+' × '+o.quantity+'</b><small>'+esc(o.status)+' · '+esc(o.created_at)+'</small></div><b>'+realMoney(o.total_minor)+'</b></div>').join('')||'<div class="empty">Henüz sipariş kaydı yok. Siparişler yalnızca yayımlanmış ürünlerden oluşturulabilir.</div>';
+}
+async function startAdminSession(){
+ const token=$('adminAccessKey').value;
+ if(!token){alert('Yönetici erişim anahtarını gir.');return;}
+ const button=$('adminLoginBtn');button.disabled=true;$('adminSessionStatus').textContent='Oturum doğrulanıyor…';
+ try{
+  const response=await fetch('/api/session',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({accessToken:token})});
+  let data={};try{data=await response.json()}catch{}
+  if(!response.ok)throw new Error(data.error||'Giriş reddedildi ('+response.status+').');
+  $('adminAccessKey').value='';$('adminSessionStatus').textContent='Yönetici oturumu açıldı. Güvenli oturum 15 dakika geçerlidir.';
+  setRealControlsEnabled(true);await loadRealData();
+ }catch(error){$('adminSessionStatus').textContent='Giriş başarısız.';alert(error.message||'Yönetici oturumu açılamadı.');}
+ finally{button.disabled=false;}
+}
+async function loadRealData(){
+ const statusEl=$('realStatus');
+ try{
+  const sr=await fetch('/api/real/status',{cache:'no-store'});const status=await sr.json();
+  if(!status.databaseConnected){setRealControlsEnabled(false);statusEl.textContent=status.mode==='not_configured'?'Kalıcı veritabanı bağlı değil. Neon PostgreSQL oluşturulup Render üzerinde DATABASE_URL tanımlandığında gerçek işletme kayıtları açılacak.':'Veritabanı yapılandırılmış ancak bağlantı/şema hazırlığı başarısız. Render logları kontrol edilmeli.';return;}
+  setRealControlsEnabled(true);
+  statusEl.textContent='PostgreSQL bağlı ve şema hazır. Bu bölüm gerçek veritabanına kayıt yapar; henüz satış veya ödeme işlemi yapmaz.';
+  const w=await realRequest('/api/real/workspaces');realWorkspaces=w.workspaces||[];
+  const b=await realRequest('/api/real/businesses');realBusinesses=b.businesses||[];
+  if(!realBusinesses.some(x=>x.id===selectedRealBusiness))selectedRealBusiness=realBusinesses[0]?.id||'';
+  if(selectedRealBusiness){
+   const [o,p,a,orders,proposals,autonomy,research]=await Promise.all([
+    realRequest('/api/real/opportunities?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/products?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/agents?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/orders?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/agent/proposals?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/autonomy/tasks?businessId='+encodeURIComponent(selectedRealBusiness)),
+    realRequest('/api/real/research/evidence?businessId='+encodeURIComponent(selectedRealBusiness))
+   ]);realOpportunities=o.opportunities||[];realProducts=p.products||[];realAgents=a.agents||[];realOrders=orders.orders||[];realProposals=proposals.proposals||[];realAutonomyTasks=autonomy.tasks||[];realResearchEvidence=research.evidence||[];
+  }else{realOpportunities=[];realResearchEvidence=[];realProducts=[];realAgents=[];realOrders=[];realProposals=[];realAutonomyTasks=[];}
+  renderRealData();
+ }catch(e){setRealControlsEnabled(false);statusEl.textContent=e.message.includes('401')?'PostgreSQL bağlı. Gerçek işletme verileri için önce yönetici erişim anahtarıyla oturum aç.':'Gerçek işletme API hatası: '+e.message;}
+}
+async function pauseAutonomyCycle(){
+ if(!activeAutonomyRunId||!selectedRealBusiness)return;
+ try{await realRequest('/api/real/autonomy/runs/'+activeAutonomyRunId+'/pause','POST',{businessId:selectedRealBusiness});await loadRealData();}
+ catch(error){alert(error.message||'Döngü durdurulamadı.');}
+}
+async function resumeAutonomyCycle(){
+ if(!activeAutonomyRunId||!selectedRealBusiness)return;
+ try{await realRequest('/api/real/autonomy/runs/'+activeAutonomyRunId+'/resume','POST',{businessId:selectedRealBusiness});await loadRealData();}
+ catch(error){alert(error.message||'Döngü devam ettirilemedi.');}
+}
+async function startAutonomyCycle(){
+ if(!selectedRealBusiness){alert('Önce bir gerçek işletme seç.');return;}
+ const button=document.querySelector('#real button[onclick="startAutonomyCycle()"]');
+ if(button)button.disabled=true;
+ try{
+  const result=await realRequest('/api/real/autonomy/runs','POST',{businessId:selectedRealBusiness,trigger:'manual',idempotencyKey:'ui-'+window.crypto.randomUUID()});
+  activeAutonomyRunId=result.run.id;
+  await loadRealData();
+  alert('Otonom analiz döngüsü kuyruğa alındı. '+result.taskCount+' görev oluşturuldu. Yerel AI worker çalışıyorsa görevler sırayla işlenecek; dış dünyada işlem yapılmadı.');
+ }catch(error){alert(error.message||'Otonom döngü başlatılamadı.');}
+ finally{if(button)button.disabled=false;}
+}
+async function reviewRealProposal(proposalId, decision){
+ const proposal=realProposals.find(item=>item.id===proposalId);
+ if(!proposal||proposal.status!=='pending')return;
+ const verb=decision==='approve'?'onaylamak':'reddetmek';
+ if(!confirm('Bu AI önerisini '+verb+' istiyor musun? Bu karar dış işlem başlatmaz; yalnızca kayıt ve denetim günlüğü güncellenir.'))return;
+ const reason=prompt('Karar notu (isteğe bağlı):','')||'';
+ try{await realRequest('/api/real/agent/proposals/'+encodeURIComponent(proposalId)+'/'+(decision==='approve'?'approve':'reject'),'POST',{reason});await loadRealData();alert('Karar kaydedildi. Dış dünyada herhangi bir işlem yapılmadı.');}
+ catch(error){alert(error.message||'Karar kaydedilemedi.');}
+}
+async function createRealWorkspace(){
+ try{const name=$('realWorkspaceName').value.trim();await realRequest('/api/real/workspaces','POST',{name});$('realWorkspaceName').value='';await loadRealData();}
+ catch(e){alert(e.message);}
+}
+async function createRealBusiness(){
+ try{const workspaceId=$('realWorkspaceSelect').value;if(!workspaceId)throw new Error('Önce çalışma alanı oluştur.');const name=$('realBusinessName').value.trim();const description=$('realBusinessDescription').value.trim();const r=await realRequest('/api/real/businesses','POST',{workspaceId,name,description});selectedRealBusiness=r.business.id;$('realBusinessName').value='';$('realBusinessDescription').value='';await loadRealData();alert('Gerçek işletme kaydı oluşturuldu. '+r.agentsCreated+' uzman ajan rolü eklendi.');}
+ catch(e){alert(e.message);}
+}
+async function ingestPublicResearch(){
+ if(!selectedRealBusiness){alert('Önce bir gerçek işletme oluştur ve seç.');return;}
+ const button=document.querySelector('#real button[onclick="ingestPublicResearch()"]');if(button)button.disabled=true;
+ try{const result=await realRequest('/api/real/research/ingest','POST',{businessId:selectedRealBusiness});await loadRealData();alert('Kamu kaynakları tarandı. Yeni kayıt: '+result.insertedCount+'. Her kaynak için durum listesini ve kanıt bağlantılarını kontrol et.');}
+ catch(error){alert(error.message||'Kamu kaynakları alınamadı.');}
+ finally{if(button)button.disabled=false;}
+}
+async function createRealOpportunity(){
+ try{if(!selectedRealBusiness)throw new Error('Önce bir gerçek işletme oluştur ve seç.');const date=$('realOpportunityDate').value;if(!date)throw new Error('Kaynak gözlem tarihi gerekli.');const toMinor=id=>Math.round(Number($(id).value||0)*100);await realRequest('/api/real/opportunities','POST',{businessId:selectedRealBusiness,title:$('realOpportunityTitle').value.trim(),problem:$('realOpportunityProblem').value.trim(),targetCustomer:$('realOpportunityCustomer').value.trim(),evidence:[{url:$('realOpportunityUrl').value.trim(),observedAt:new Date(date+'T12:00:00Z').toISOString()}],estimatedCostMinor:toMinor('realOpportunityCost'),proposedPriceMinor:toMinor('realOpportunityPrice')});await loadRealData();alert('Fırsat araştırma kaydı oluşturuldu. Henüz doğrulanmış fırsat olarak işaretlenmedi.');}
+ catch(e){alert(e.message);}
+}
+async function publishRealProduct(productId){
+ const product=realProducts.find(p=>p.id===productId);
+ if(!product||!selectedRealBusiness)throw new Error('Yayımlanacak ürün veya işletme bulunamadı.');
+ if(!['draft','ready'].includes(product.status))return;
+ if(!product.description||product.description.trim().length<30){alert('Yayımlamadan önce ürün açıklamasını en az 30 karakter olacak şekilde tamamla.');return;}
+ if(!confirm('“'+product.name+'” ürünü herkese açık olarak yayımlanacak. Ödeme altyapısı henüz bağlı olmadığı için müşteriler satın alamayacak. Devam edilsin mi?'))return;
+ try{
+  const result=await realRequest('/api/real/products/'+encodeURIComponent(productId)+'/publish','POST',{businessId:selectedRealBusiness,confirmPublish:true});
+  await loadRealData();
+  alert('Ürün sayfası yayımlandı: '+result.publicPath+'\\nÖdeme alma henüz etkin değil.');
+ }catch(e){alert(e.message||'Ürün yayımlanamadı.');}
+}
+async function createRealProduct(){
+ try{if(!selectedRealBusiness)throw new Error('Önce bir gerçek işletme oluştur ve seç.');const priceMinor=Math.round(Number($('realProductPrice').value)*100);await realRequest('/api/real/products','POST',{businessId:selectedRealBusiness,name:$('realProductName').value.trim(),description:$('realProductDescription').value.trim(),priceMinor});$('realProductName').value='';$('realProductDescription').value='';await loadRealData();alert('İş varlığı taslağı veritabanına kaydedildi. Henüz yayımlanmadı veya satışa açılmadı.');}
+ catch(e){alert(e.message);}
+}
+$('realWorkspaceSelect').addEventListener('change',()=>{});
+$('realBusinessSelect').addEventListener('change',async e=>{selectedRealBusiness=e.target.value;await loadRealData();});
+render();checkEngine();loadRealData();
+</script></body></html>

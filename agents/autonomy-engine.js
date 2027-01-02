@@ -1,3 +1,4 @@
+import { scoreBusinessModels } from "./business-model-scoring.js";
 import { randomUUID } from "node:crypto";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -7,6 +8,7 @@ const taskPlan = [
   ["product_planning", "İş modeli ve teslimat planı", "En güçlü fırsat için en düşük maliyetli, ölçülebilir ve yasal deneyi veya teslim edilebilir iş varlığını tasarla. Yazılım/API, dijital varlık, içerik, lisans, hizmet, ortaklık veya ürün olabilir; fiziksel ürün ya da klasik e-ticaret varsayma. Kapsam, maliyet, başarı ölçütü ve kabul testlerini tanımla; gerçekten üretildiğini veya yayımlandığını iddia etme."],
   ["growth_planning", "Büyüme planı", "Seçilen iş modeline uygun organik keşif, SEO, faydalı içerik, topluluklar, dizinler, ortaklıklar ve izinli bire bir erişim kanallarını karşılaştır. Spam, izinsiz toplu mesaj, sahte etkileşim veya yanıltıcı reklam kullanma. Harcama yapma; maliyet ve beklenen KPI varsayımlarını belirt."],
   ["sales_analysis", "Gelir modeli analizi", "Doğrudan satışla sınırlı kalma: abonelik, kullanım bazlı ücret, lisans, komisyon, affiliate, reklam, içerik geliri, ortaklık ve B2B gelir modellerini karşılaştır. Birim ekonomi, fiyatlama, edinim maliyeti, net gelir ve doğrulama deneyini hesapla. Varsayımları gerçek müşteri, sipariş veya gelir gibi sunma."],
+  ["strategy_evaluation", "Gelir modeli portföy değerlendirmesi", "Her yasal gelir modelini ayrı değerlendir: yazılım/API, dijital varlık, içerik, lisans, abonelik, hizmet, affiliate/komisyon, pazar yeri, reklam, ortaklık ve diğer modeller. input.modelPortfolio içindeki deterministik puanları değiştirme veya kanıt yokken sayı uydurma. Her model için kanıt açığını, en ucuz doğrulama deneyini, beklenen süreyi ve ölçülebilir başarı/başarısızlık eşiğini belirt. Hiçbir dış işlem yapma."],
   ["finance_compliance_review", "Finans ve uyum denetimi", "Bütçe, nakit riski, vergi, tüketici, veri koruma, fikri mülkiyet ve hedef ülke bazlı yükümlülükleri değerlendir. Şirketin resmî olarak kurulduğunu varsayma. Şirket kurma, ödeme, sözleşme veya hukuki taahhüt işlemi yapma; belirsiz mevzuat konularını açıkça işaretle."],
 ];
 
@@ -42,7 +44,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
       "SELECT id, role FROM agents WHERE business_id = $1 AND status = 'active' ORDER BY created_at ASC",
       [businessId],
     );
-    const [opportunities, products, operations, researchEvidence] = await Promise.all([
+    const [opportunities, products, operations, researchEvidence, priorLearnings] = await Promise.all([
       client.query(
         "SELECT id, title, problem, target_customer, evidence, estimated_cost_minor, proposed_price_minor, status, created_at FROM opportunities WHERE business_id = $1 ORDER BY created_at DESC LIMIT 20",
         [businessId],
@@ -72,6 +74,13 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
          ORDER BY observed_at DESC, source_id ASC, created_at DESC LIMIT 30`,
         [businessId],
       ),
+      client.query(
+        `SELECT task_type, learning_text, evidence_refs, evidence_status, verified_outcome, created_at
+         FROM autonomy_learning_records
+         WHERE business_id = $1
+         ORDER BY created_at DESC LIMIT 30`,
+        [businessId],
+      ),
     ]);
     const businessContext = {
       businessName: business.name,
@@ -85,9 +94,15 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
         truthPolicy: "Separate sourced facts, assumptions, forecasts, simulated values, and verified real-world outcomes. Virtual money is never real revenue or expense.",
       },
       opportunities: opportunities.rows,
+      modelPortfolio: scoreBusinessModels(
+        opportunities.rows,
+        new Set(researchEvidence.rows.map(item => item.id)),
+      ),
       products: products.rows,
       operations: operations.rows[0] || {},
       researchEvidence: researchEvidence.rows,
+      priorLearnings: priorLearnings.rows,
+      learningPolicy: "Prior learnings are agent-generated analysis, not verified facts. Use source-linked references only as pointers to stored public research. Never convert forecasts, agent text, or simulated balances into demand, purchases, or revenue evidence. Verified outcomes require independently verified provider events and reconciled ledger records.",
     };
     const runResult = await client.query(
       "INSERT INTO autonomy_runs (business_id, status, trigger, idempotency_key, started_at) VALUES ($1, 'running', $2, $3, now()) RETURNING id, business_id, status, trigger, created_at",
@@ -97,6 +112,7 @@ export async function startAutonomyRun({ pool, businessId, trigger = "manual", i
     const agentFor = role => agents.rows.find(agent => {
       const normalized = agent.role.toLowerCase();
       return role === "market_research" ? normalized.includes("research")
+        : role === "strategy_evaluation" ? normalized.includes("ceo") || normalized.includes("founder")
         : role === "opportunity_validation" ? normalized.includes("ceo") || normalized.includes("founder")
         : role === "product_planning" ? normalized.includes("product")
         : role === "growth_planning" ? normalized.includes("growth") || normalized.includes("pazarlama")
@@ -159,7 +175,45 @@ export async function claimAutonomyTask({ pool, workerId }) {
       "UPDATE autonomy_tasks SET status = 'queued', lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts < 3",
     );
     await client.query(
-      "UPDATE autonomy_tasks SET status = 'failed', last_error = COALESCE(last_error, 'lease_expired_retry_limit'), lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3",
+      `WITH expired AS (
+         UPDATE autonomy_tasks
+         SET status = 'failed',
+             last_error = COALESCE(last_error, 'lease_expired_retry_limit'),
+             lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL,
+             updated_at = now()
+         WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3
+         RETURNING id, run_id, business_id, attempts, last_error
+       )
+       INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details)
+       SELECT business_id, 'system', id::text, 'autonomy.task.lease_expired',
+         jsonb_build_object(
+           'taskId', id, 'runId', run_id, 'attempts', attempts,
+           'status', 'failed', 'error', last_error
+         )
+       FROM expired`,
+    );
+    // Expired leases can be the final event in a run; finalize those runs here
+    // so they do not remain "running" forever after retry exhaustion.
+    await client.query(
+      `UPDATE autonomy_runs r
+       SET status = CASE
+             WHEN EXISTS (SELECT 1 FROM autonomy_tasks t WHERE t.run_id = r.id AND t.status IN ('failed','blocked')) THEN 'failed'
+             ELSE 'completed'
+           END,
+           summary = (
+             SELECT jsonb_build_object(
+               'completed', count(*) FILTER (WHERE t.status = 'completed')::int,
+               'failed', count(*) FILTER (WHERE t.status = 'failed')::int,
+               'blocked', count(*) FILTER (WHERE t.status = 'blocked')::int,
+               'waiting', count(*) FILTER (WHERE t.status IN ('queued','leased'))::int
+             ) FROM autonomy_tasks t WHERE t.run_id = r.id
+           ),
+           finished_at = now()
+       WHERE r.status = 'running'
+         AND NOT EXISTS (
+           SELECT 1 FROM autonomy_tasks t
+           WHERE t.run_id = r.id AND t.status IN ('queued','leased')
+         )`,
     );
     const found = await client.query(
       `SELECT t.id, t.run_id, t.business_id, t.agent_id, t.task_type, t.title, t.instructions, t.input, t.attempts,
@@ -206,23 +260,52 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       `UPDATE autonomy_tasks SET status = 'completed', result = $3::jsonb,
          lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
        WHERE id = $1 AND lease_token = $2 AND status = 'leased' AND lease_expires_at > now()
-       RETURNING id, run_id, business_id`,
+       RETURNING id, run_id, business_id, task_type`,
       [taskId, leaseToken, JSON.stringify({ content: result.content.trim(), model: String(result.model || "unknown").slice(0, 100), completedAt: new Date().toISOString() })],
     );
     if (!updated.rows[0]) {
       await client.query("ROLLBACK");
       return { status: 409, body: { error: "Görev kiralaması geçersiz veya süresi dolmuş." } };
     }
+    const candidateRefs = Array.isArray(result.evidenceRefs)
+      ? [...new Set(result.evidenceRefs.filter(value => typeof value === "string" && uuidPattern.test(value)))].slice(0, 20)
+      : [];
+    const verifiedRefs = candidateRefs.length
+      ? await client.query(
+          "SELECT id FROM research_evidence WHERE business_id = $1 AND id = ANY($2::uuid[])",
+          [updated.rows[0].business_id, candidateRefs],
+        )
+      : { rows: [] };
+    const evidenceRefs = verifiedRefs.rows.map(row => row.id);
+    await client.query(
+      `INSERT INTO autonomy_learning_records
+        (business_id, run_id, task_id, task_type, learning_text, evidence_refs, evidence_status)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+       ON CONFLICT (task_id) DO NOTHING`,
+      [updated.rows[0].business_id, updated.rows[0].run_id, taskId, updated.rows[0].task_type,
+        result.content.trim().slice(0, 6000), JSON.stringify(evidenceRefs),
+        evidenceRefs.length ? "source_linked_analysis" : "unverified_analysis"],
+    );
     const remaining = await client.query(
       "SELECT count(*)::int AS count FROM autonomy_tasks WHERE run_id = $1 AND status NOT IN ('completed','failed','blocked')",
       [updated.rows[0].run_id],
     );
+    let runSummary = null;
     if (remaining.rows[0].count === 0) {
-      // A run is successful only when every task completed. Mixed completed/failed
-      // outcomes must remain visibly failed rather than being reported as success.
-      await client.query(
-        "UPDATE autonomy_runs SET status = CASE WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'failed') THEN 'failed' WHEN EXISTS (SELECT 1 FROM autonomy_tasks WHERE run_id = $1 AND status = 'completed') THEN 'completed' ELSE 'failed' END, finished_at = now() WHERE id = $1 AND status = 'running'",
+      const counts = await client.query(
+        `SELECT
+           count(*) FILTER (WHERE status = 'completed')::int AS completed,
+           count(*) FILTER (WHERE status = 'failed')::int AS failed,
+           count(*) FILTER (WHERE status = 'blocked')::int AS blocked,
+           count(*) FILTER (WHERE status IN ('queued','leased'))::int AS waiting
+         FROM autonomy_tasks WHERE run_id = $1`,
         [updated.rows[0].run_id],
+      );
+      runSummary = counts.rows[0] || { completed: 0, failed: 0, blocked: 0, waiting: 0 };
+      const terminalFailure = Number(runSummary.failed) > 0 || Number(runSummary.blocked) > 0;
+      await client.query(
+        "UPDATE autonomy_runs SET status = $2, summary = $3::jsonb, finished_at = now() WHERE id = $1 AND status = 'running'",
+        [updated.rows[0].run_id, terminalFailure ? "failed" : "completed", JSON.stringify(runSummary)],
       );
     }
     await client.query(
@@ -230,7 +313,65 @@ export async function completeAutonomyTask({ pool, taskId, leaseToken, result })
       [updated.rows[0].business_id, taskId, JSON.stringify({ taskId, runId: updated.rows[0].run_id, model: String(result.model || "unknown").slice(0, 100), externalActionsPerformed: false })],
     );
     await client.query("COMMIT");
-    return { status: 200, body: { ok: true, task: updated.rows[0], externalActionsPerformed: false } };
+    return { status: 200, body: { ok: true, task: updated.rows[0], runSummary, externalActionsPerformed: false } };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function failAutonomyTask({ pool, taskId, leaseToken, error }) {
+  if (!uuidPattern.test(String(taskId || "")) || !uuidPattern.test(String(leaseToken || ""))) {
+    return { status: 400, body: { error: "Geçerli taskId ve leaseToken gerekli." } };
+  }
+  const reason = typeof error === "string" ? error.trim().slice(0, 500) : "worker_inference_failed";
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const updated = await client.query(
+      `UPDATE autonomy_tasks SET
+         status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+         last_error = $3, lease_token = NULL, lease_owner = NULL,
+         lease_expires_at = NULL, updated_at = now()
+       WHERE id = $1 AND lease_token = $2 AND status = 'leased' AND lease_expires_at > now()
+       RETURNING id, run_id, business_id, task_type, status, attempts`,
+      [taskId, leaseToken, reason || "worker_inference_failed"],
+    );
+    const task = updated.rows[0];
+    if (!task) {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Görev kiralaması geçersiz veya süresi dolmuş." } };
+    }
+    let runStatus = null;
+    if (task.status === "failed") {
+      const remaining = await client.query(
+        "SELECT count(*)::int AS count FROM autonomy_tasks WHERE run_id = $1 AND status IN ('queued','leased')",
+        [task.run_id],
+      );
+      if (remaining.rows[0].count === 0) {
+        await client.query(
+          `UPDATE autonomy_runs SET status = 'failed',
+             summary = (SELECT jsonb_build_object(
+               'completed', count(*) FILTER (WHERE status = 'completed')::int,
+               'failed', count(*) FILTER (WHERE status = 'failed')::int,
+               'blocked', count(*) FILTER (WHERE status = 'blocked')::int,
+               'waiting', count(*) FILTER (WHERE status IN ('queued','leased'))::int
+             ) FROM autonomy_tasks WHERE run_id = $1),
+             finished_at = now()
+           WHERE id = $1 AND status = 'running'`,
+          [task.run_id],
+        );
+        runStatus = "failed";
+      }
+    }
+    await client.query(
+      "INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details) VALUES ($1, 'system', $2, 'autonomy.task.failed', $3::jsonb)",
+      [task.business_id, task.id, JSON.stringify({ taskId: task.id, runId: task.run_id, attempts: task.attempts, status: task.status, error: reason })],
+    );
+    await client.query("COMMIT");
+    return { status: 200, body: { ok: true, task, retried: task.status === "queued", runStatus } };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

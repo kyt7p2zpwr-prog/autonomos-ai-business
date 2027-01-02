@@ -42,8 +42,24 @@ CREATE TABLE IF NOT EXISTS orders (
  quantity INTEGER NOT NULL CHECK (quantity > 0), total_minor BIGINT NOT NULL CHECK (total_minor >= 0),
  currency CHAR(3) NOT NULL DEFAULT 'TRY', status TEXT NOT NULL DEFAULT 'pending'
  CHECK (status IN ('pending','paid','fulfilled','refunded','cancelled','failed')),
- provider_order_id TEXT UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+ provider_order_id TEXT UNIQUE, idempotency_key UUID UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_key UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency_key ON orders(idempotency_key);
+CREATE TABLE IF NOT EXISTS iyzico_checkout_sessions (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+ token TEXT NOT NULL UNIQUE,
+ conversation_id TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'initialized' CHECK (status IN ('initialized','succeeded','failed','review','mismatch')),
+ provider_result JSONB NOT NULL DEFAULT '{}'::jsonb,
+ expires_at TIMESTAMPTZ NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE iyzico_checkout_sessions ADD COLUMN IF NOT EXISTS payment_page_url TEXT;
+CREATE INDEX IF NOT EXISTS idx_iyzico_checkout_sessions_order ON iyzico_checkout_sessions(order_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS payment_events (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
  provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, event_type TEXT NOT NULL,
@@ -149,6 +165,16 @@ CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_queue
 CREATE INDEX IF NOT EXISTS idx_autonomy_tasks_run
  ON autonomy_tasks(run_id, created_at);
 
+-- Keep the database task-type constraint aligned with the autonomy plan.
+-- Drop/recreate is idempotent and upgrades existing databases safely.
+ALTER TABLE autonomy_tasks DROP CONSTRAINT IF EXISTS autonomy_tasks_task_type_check;
+ALTER TABLE autonomy_tasks ADD CONSTRAINT autonomy_tasks_task_type_check
+ CHECK (task_type IN (
+   'market_research','opportunity_validation','product_planning',
+   'growth_planning','sales_analysis','strategy_evaluation',
+   'finance_compliance_review'
+ ));
+
 
 -- Provenance-preserving public research evidence collected from curated official feeds.
 CREATE TABLE IF NOT EXISTS research_evidence (
@@ -173,3 +199,65 @@ CREATE INDEX IF NOT EXISTS idx_research_evidence_business_observed
  ON research_evidence(business_id, observed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_research_evidence_source
  ON research_evidence(source_id, published_at DESC);
+
+-- Durable learning memory. Agent analysis is never treated as verified market
+-- evidence or revenue; evidence references must point to stored source records.
+CREATE TABLE IF NOT EXISTS autonomy_learning_records (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+ run_id UUID NOT NULL REFERENCES autonomy_runs(id) ON DELETE CASCADE,
+ task_id UUID NOT NULL UNIQUE REFERENCES autonomy_tasks(id) ON DELETE CASCADE,
+ task_type TEXT NOT NULL,
+ learning_text TEXT NOT NULL,
+ evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+ evidence_status TEXT NOT NULL DEFAULT 'unverified_analysis'
+   CHECK (evidence_status IN ('unverified_analysis','source_linked_analysis')),
+ verified_outcome BOOLEAN NOT NULL DEFAULT false,
+ verification_source TEXT,
+ verified_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE autonomy_learning_records ADD COLUMN IF NOT EXISTS verification_source TEXT;
+ALTER TABLE autonomy_learning_records ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE autonomy_learning_records DROP CONSTRAINT IF EXISTS autonomy_learning_records_verified_outcome_check;
+ALTER TABLE autonomy_learning_records DROP CONSTRAINT IF EXISTS autonomy_learning_records_verification_check;
+ALTER TABLE autonomy_learning_records ADD CONSTRAINT autonomy_learning_records_verification_check
+ CHECK (
+   (verified_outcome = false AND verification_source IS NULL AND verified_at IS NULL)
+   OR
+   (verified_outcome = true AND verification_source IS NOT NULL AND length(trim(verification_source)) > 0 AND verified_at IS NOT NULL)
+ );
+CREATE INDEX IF NOT EXISTS idx_autonomy_learning_business_created
+ ON autonomy_learning_records(business_id, created_at DESC);
+
+
+
+-- Authenticated worker presence. A worker is online only while its heartbeat is fresh.
+CREATE TABLE IF NOT EXISTS autonomy_workers (
+ worker_id TEXT PRIMARY KEY CHECK (worker_id ~ '^[a-zA-Z0-9._-]{3,80}$'),
+ status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online','offline')),
+ model TEXT NOT NULL DEFAULT 'unknown',
+ worker_version TEXT NOT NULL DEFAULT 'unknown',
+ last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_autonomy_workers_last_seen ON autonomy_workers(last_seen_at DESC);
+
+
+-- Opt-in recurring autonomy schedules. Disabled by default; only runs while
+-- the gateway process is awake and a trusted worker heartbeat is fresh.
+CREATE TABLE IF NOT EXISTS autonomy_schedules (
+ business_id UUID PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+ enabled BOOLEAN NOT NULL DEFAULT false,
+ interval_hours INTEGER NOT NULL DEFAULT 24 CHECK (interval_hours BETWEEN 1 AND 168),
+ next_run_at TIMESTAMPTZ,
+ last_run_at TIMESTAMPTZ,
+ lease_until TIMESTAMPTZ,
+ last_error TEXT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ CHECK ((enabled = false) OR next_run_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_autonomy_schedules_due
+ ON autonomy_schedules(next_run_at) WHERE enabled = true;
