@@ -90,6 +90,26 @@ test("reuses an existing active hosted-payment session instead of initializing a
   assert.equal(calls.some(sql => sql.includes("INSERT INTO iyzico_checkout_sessions")), false);
 });
 
+test("blocks a second checkout while the first payment is under provider fraud review", async () => {
+  const pool = { async query(sql) {
+    if (sql.includes("FROM orders o JOIN products")) return { rows: [{
+      id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
+      product_status: "published", business_status: "selling"
+    }] };
+    if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+      payment_page_url: null, status: "review", expires_at: new Date(Date.now() + 600000).toISOString()
+    }] };
+    return { rows: [] };
+  }};
+  const result = await initializeIyziCheckout({
+    pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    fetchImpl: async () => { throw new Error("iyzico must not be called during fraud review"); }
+  });
+  assert.equal(result.status, 409);
+  assert.match(result.body.error, /güvenlik incelemesi/);
+});
+
 test("Checkout Form accepts iyzico Common Payment Page hosts and rejects untrusted redirects", async () => {
   for (const paymentPageUrl of [
     "https://sandbox-cpp.iyzipay.com?token=iyzi-token-12345678",
