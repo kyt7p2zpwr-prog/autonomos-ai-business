@@ -189,3 +189,29 @@ test("refund is rejected when the order has no verified successful capture", asy
   assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
   assert.equal(statements.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
 });
+
+test("unexpected unique constraint errors are not reported as verified duplicate payments", async () => {
+  const statements = [];
+  const client = {
+    async query(sql) {
+      statements.push(sql);
+      if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "pending" }] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [] };
+      if (sql.includes("SELECT COALESCE(SUM(amount_minor)")) return { rows: [{ captured_minor: "0" }] };
+      if (sql.includes("INSERT INTO payment_events")) {
+        const error = new Error("unexpected unique constraint violation");
+        error.code = "23505";
+        throw error;
+      }
+      return { rows: [] };
+    },
+    release() {}
+  };
+  await assert.rejects(
+    ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody, signature, secret }),
+    /unexpected unique constraint violation/
+  );
+  assert.ok(statements.includes("ROLLBACK"));
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
+});
