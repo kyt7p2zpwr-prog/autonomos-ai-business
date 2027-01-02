@@ -175,7 +175,22 @@ export async function claimAutonomyTask({ pool, workerId }) {
       "UPDATE autonomy_tasks SET status = 'queued', lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts < 3",
     );
     await client.query(
-      "UPDATE autonomy_tasks SET status = 'failed', last_error = COALESCE(last_error, 'lease_expired_retry_limit'), lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL, updated_at = now() WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3",
+      `WITH expired AS (
+         UPDATE autonomy_tasks
+         SET status = 'failed',
+             last_error = COALESCE(last_error, 'lease_expired_retry_limit'),
+             lease_token = NULL, lease_owner = NULL, lease_expires_at = NULL,
+             updated_at = now()
+         WHERE status = 'leased' AND lease_expires_at < now() AND attempts >= 3
+         RETURNING id, run_id, business_id, attempts, last_error
+       )
+       INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details)
+       SELECT business_id, 'system', id::text, 'autonomy.task.lease_expired',
+         jsonb_build_object(
+           'taskId', id, 'runId', run_id, 'attempts', attempts,
+           'status', 'failed', 'error', last_error
+         )
+       FROM expired`,
     );
     // Expired leases can be the final event in a run; finalize those runs here
     // so they do not remain "running" forever after retry exhaustion.
