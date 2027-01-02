@@ -37,17 +37,6 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
       await client.query("ROLLBACK");
       return { status: 409, body: { error: "Ödeme tutarı veya para birimi siparişle eşleşmiyor." } };
     }
-    if (eventType === "payment.refunded" || eventType === "payment.partially_refunded") {
-      const refundResult = await client.query(
-        "SELECT COALESCE(SUM(amount_minor), 0)::text AS refunded_minor FROM payment_events WHERE order_id = $1 AND verified = true AND event_type IN ('payment.refunded', 'payment.partially_refunded')",
-        [orderId]
-      );
-      const alreadyRefunded = BigInt(refundResult.rows[0]?.refunded_minor || "0");
-      if (alreadyRefunded + BigInt(amountMinor) > BigInt(order.total_minor)) {
-        await client.query("ROLLBACK");
-        return { status: 409, body: { error: "İade toplamı sipariş tutarını aşamaz." } };
-      }
-    }
     const inserted = await client.query(
       `INSERT INTO payment_events (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
        VALUES ($1, $2, $3, $4, $5, $6, true, $7::jsonb)
@@ -56,8 +45,30 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
       [orderId, provider, providerEventId, eventType, amountMinor, currency, JSON.stringify(event)]
     );
     if (!inserted.rows[0]) {
+      const existingResult = await client.query(
+        "SELECT order_id, event_type, amount_minor, currency FROM payment_events WHERE provider = $1 AND provider_event_id = $2",
+        [provider, providerEventId]
+      );
+      const existing = existingResult.rows[0];
+      const sameEvent = existing
+        && String(existing.order_id) === String(orderId)
+        && existing.event_type === eventType
+        && String(existing.amount_minor) === String(amountMinor)
+        && String(existing.currency).trim().toUpperCase() === currency;
       await client.query("COMMIT");
+      if (!sameEvent) return { status: 409, body: { error: "Sağlayıcı olay kimliği farklı bir ödeme içeriğiyle tekrar kullanıldı." } };
       return { status: 200, body: { ok: true, duplicate: true, verified: true } };
+    }
+    if (eventType === "payment.refunded" || eventType === "payment.partially_refunded") {
+      const refundResult = await client.query(
+        "SELECT COALESCE(SUM(amount_minor), 0)::text AS refunded_minor FROM payment_events WHERE order_id = $1 AND verified = true AND event_type IN ('payment.refunded', 'payment.partially_refunded')",
+        [orderId]
+      );
+      const alreadyRefunded = BigInt(refundResult.rows[0]?.refunded_minor || "0");
+      if (alreadyRefunded > BigInt(order.total_minor)) {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "İade toplamı sipariş tutarını aşamaz." } };
+      }
     }
     if (eventType === "payment.succeeded") {
       await client.query(
