@@ -37,6 +37,20 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
       await client.query("ROLLBACK");
       return { status: 409, body: { error: "Ödeme tutarı veya para birimi siparişle eşleşmiyor." } };
     }
+    const priorEventResult = await client.query(
+      "SELECT order_id, event_type, amount_minor, currency FROM payment_events WHERE provider = $1 AND provider_event_id = $2",
+      [provider, providerEventId]
+    );
+    if (priorEventResult.rows[0]) {
+      const existing = priorEventResult.rows[0];
+      const sameEvent = String(existing.order_id) === String(orderId)
+        && existing.event_type === eventType
+        && String(existing.amount_minor) === String(amountMinor)
+        && String(existing.currency).trim().toUpperCase() === currency;
+      await client.query("COMMIT");
+      if (!sameEvent) return { status: 409, body: { error: "Sağlayıcı olay kimliği farklı bir ödeme içeriğiyle tekrar kullanıldı." } };
+      return { status: 200, body: { ok: true, duplicate: true, verified: true } };
+    }
     if (eventType === "payment.succeeded") {
       const priorCapture = await client.query(
         "SELECT COALESCE(SUM(amount_minor), 0)::text AS captured_minor FROM payment_events WHERE order_id = $1 AND verified = true AND event_type = 'payment.succeeded'",
