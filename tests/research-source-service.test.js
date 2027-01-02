@@ -122,7 +122,10 @@ test("skips public source refresh while evidence is younger than the freshness w
   let fetchCount = 0;
   const pool = {
     async query() {
-      return { rows: [{ latest_observed_at: "2026-12-28T11:00:00.000Z" }] };
+      return { rows: [
+        ...RESEARCH_FEEDS.map(feed => ({ source_id: feed.id, latest_observed_at: "2026-12-28T11:00:00.000Z" })),
+        ...WORLD_BANK_INDICATORS.map(indicator => ({ source_id: indicator.id + "_tur", latest_observed_at: "2026-12-28T11:00:00.000Z" })),
+      ] };
     },
   };
   const result = await refreshResearchEvidenceIfStale({
@@ -182,7 +185,7 @@ test("preserves the selected country when stale evidence is refreshed", async ()
   const fetchUrls = [];
   const pool = {
     async query(sql) {
-      if (sql.includes("MAX(observed_at)")) return { rows: [{ latest_observed_at: "2026-12-27T00:00:00.000Z" }] };
+      if (sql.includes("GROUP BY source_id")) return { rows: [{ source_id: "ecb_press_releases", latest_observed_at: "2026-12-27T00:00:00.000Z" }] };
       if (sql.startsWith("SELECT id, workspace_id FROM businesses")) {
         return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174000", workspace_id: "123e4567-e89b-42d3-a456-426614174001" }] };
       }
@@ -216,4 +219,36 @@ test("preserves the selected country when stale evidence is refreshed", async ()
   assert.equal(result.status, 200);
   assert.equal(result.body.researchCountry, "DEU");
   assert.equal(fetchUrls.filter(url => url.includes("api.worldbank.org")).length, 6);
+});
+
+
+test("refreshes when even one configured research source is missing", async () => {
+  let fetched = 0;
+  const pool = {
+    async query(sql) {
+      if (sql.includes("GROUP BY source_id")) {
+        return { rows: [
+          ...RESEARCH_FEEDS.map(feed => ({ source_id: feed.id, latest_observed_at: "2026-12-28T11:00:00.000Z" })),
+          ...WORLD_BANK_INDICATORS.slice(0, -1).map(indicator => ({ source_id: indicator.id + "_tur", latest_observed_at: "2026-12-28T11:00:00.000Z" })),
+        ] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+  };
+  const result = await refreshResearchEvidenceIfStale({
+    pool,
+    businessId: "123e4567-e89b-42d3-a456-426614174000",
+    fetchImpl: async url => {
+      fetched += 1;
+      if (url.includes("api.worldbank.org")) {
+        return { ok: true, headers: { get: () => "2" }, json: async () => [{}, []] };
+      }
+      const body = url.includes("ecb.europa.eu") ? rss : eurostatRss;
+      return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
+    },
+    now: () => new Date("2026-12-28T12:00:00.000Z"),
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.refreshAttempted, true);
+  assert.equal(fetched, 8);
 });
