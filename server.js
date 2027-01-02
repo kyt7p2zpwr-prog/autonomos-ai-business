@@ -552,6 +552,8 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
       ["/gizlilik", ["privacy.html", "text/html; charset=utf-8"]],
       ["/kvkk", ["kvkk.html", "text/html; charset=utf-8"]],
       ["/iletisim", ["contact.html", "text/html; charset=utf-8"]],
+      ["/satinal", ["checkout.html", "text/html; charset=utf-8"]],
+      ["/checkout.js", ["checkout.js", "text/javascript; charset=utf-8"]],
       ["/site.css", ["site.css", "text/css; charset=utf-8"]]
     ]);
     if (req.method === "GET" && publicPages.has(url.pathname)) {
