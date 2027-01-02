@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { buildIyziAuthorization, initializeIyziCheckout, completeIyziCheckout } from "../payments/iyzico-checkout.js";
+
+const env = {
+  IYZICO_CHECKOUT_ENABLED: "true",
+  IYZICO_API_KEY: "sandbox-api-key",
+  IYZICO_SECRET_KEY: "sandbox-secret-key",
+  IYZICO_BASE_URL: "https://sandbox-api.iyzipay.com",
+  PUBLIC_BASE_URL: "https://jarvis.example"
+};
+const orderId = "123e4567-e89b-42d3-a456-426614174001";
+const buyerInput = {
+  buyer: {
+    name: "Test", surname: "Buyer", identityNumber: "11111111111",
+    email: "buyer@example.com", gsmNumber: "+905551112233"
+  },
+  billingAddress: { address: "Test Mah. Test Sok. No: 1", city: "Istanbul", country: "Turkey" }
+};
+
+test("builds iyzico IYZWSv2 authorization from the exact URI path and body", () => {
+  const body = JSON.stringify({ locale: "tr" });
+  const randomKey = "1722246017090123456789";
+  const signature = createHmac("sha256", "secret").update(randomKey + "/payment/bin/check" + body).digest("hex");
+  const expected = "IYZWSv2 " + Buffer.from(`apiKey:key&randomKey:${randomKey}&signature:${signature}`).toString("base64");
+  assert.deepEqual(buildIyziAuthorization({
+    apiKey: "key", secretKey: "secret", uriPath: "/payment/bin/check", bodyString: body, randomKey
+  }), { authorization: expected, randomKey });
+});
+
+test("Checkout Form initialize uses server-side order amount and virtual service item", async () => {
+  const calls = [];
+  const pool = { async query(sql, params) {
+    calls.push({ sql, params });
+    if (sql.includes("FROM orders o JOIN products")) return { rows: [{
+      id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "3 kısa video"
+    }] };
+    return { rows: [] };
+  }};
+  let request;
+  const fetchImpl = async (url, options) => {
+    request = { url, options };
+    return { ok: true, json: async () => ({
+      status: "success", token: "iyzi-token-12345678",
+      paymentPageUrl: "https://sandbox-api.iyzipay.com/checkoutform/abc"
+    }) };
+  };
+  const result = await initializeIyziCheckout({ pool, orderId, input: buyerInput, ip: "127.0.0.1", env, fetchImpl });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.paymentPageUrl, "https://sandbox-api.iyzipay.com/checkoutform/abc");
+  const payload = JSON.parse(request.options.body);
+  assert.equal(payload.price, "990.00");
+  assert.equal(payload.paidPrice, "990.00");
+  assert.equal(payload.basketId, orderId);
+  assert.equal(payload.basketItems[0].itemType, "VIRTUAL");
+  assert.equal(payload.buyer.identityNumber, "11111111111");
+  assert.equal(calls.some(call => call.sql.includes("INSERT INTO iyzico_checkout_sessions")), true);
+  assert.equal(calls.some(call => call.sql.includes("INSERT INTO customers")), false);
+  assert.match(request.options.headers.Authorization, /^IYZWSv2 /);
+});
+
+test("Checkout Form stays disabled unless explicitly enabled", async () => {
+  const result = await initializeIyziCheckout({
+    pool: { query: async () => { throw new Error("database must not be queried"); } },
+    orderId, input: buyerInput, env: { ...env, IYZICO_CHECKOUT_ENABLED: "false" }
+  });
+  assert.equal(result.status, 503);
+});
+
+test("Checkout Form refuses to initialize with missing required buyer data", async () => {
+  const result = await initializeIyziCheckout({
+    pool: { query: async () => { throw new Error("database must not be queried"); } },
+    orderId, input: { buyer: {}, billingAddress: {} }, env
+  });
+  assert.equal(result.status, 400);
+});
+
+test("retrieves the result from iyzico and records a confirmed payment exactly once", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+        order_id: orderId, session_status: "initialized", business_id: "123e4567-e89b-42d3-a456-426614174000",
+        total_minor: "99000", currency: "TRY", order_status: "pending"
+      }] };
+      return { rows: [] };
+    },
+    async connect() {
+      return { async query(sql, params) {
+        calls.push({ sql, params });
+        if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{
+          id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000",
+          total_minor: "99000", currency: "TRY", status: "pending"
+        }] };
+        if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "payment-event" }] };
+        return { rows: [] };
+      }, release() {} };
+    }
+  };
+  const fetchImpl = async () => ({ ok: true, json: async () => ({
+    status: "success", paymentStatus: "SUCCESS", fraudStatus: 1, paymentId: "pay-1001",
+    basketId: orderId, currency: "TRY", price: 990, paidPrice: 990,
+    iyziCommissionFee: 0.25, iyziCommissionRateAmount: 1.5
+  }) });
+  const result = await completeIyziCheckout({ pool, token: "iyzi-token-12345678", env, fetchImpl });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.paid, true);
+  assert.equal(calls.some(call => call.sql.includes("UPDATE orders SET status = 'paid'")), true);
+  assert.equal(calls.some(call => call.sql.includes("'revenue'")), true);
+  assert.equal(calls.some(call => call.sql.includes("'fee'")), true);
+});
+
+test("does not mark an iyzico payment paid while fraud review is pending", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+        order_id: orderId, session_status: "initialized", business_id: "123e4567-e89b-42d3-a456-426614174000",
+        total_minor: "99000", currency: "TRY", order_status: "pending"
+      }] };
+      return { rows: [] };
+    }
+  };
+  const fetchImpl = async () => ({ ok: true, json: async () => ({
+    status: "success", paymentStatus: "SUCCESS", fraudStatus: 0, paymentId: "pay-review",
+    basketId: orderId, currency: "TRY", price: 990, paidPrice: 990
+  }) });
+  const result = await completeIyziCheckout({ pool, token: "iyzi-token-12345678", env, fetchImpl });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.paid, false);
+  assert.equal(result.body.pendingReview, true);
+  assert.equal(calls.some(sql => sql.includes("UPDATE orders SET status = 'paid'")), false);
+});
