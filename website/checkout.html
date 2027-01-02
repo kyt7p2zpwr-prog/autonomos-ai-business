@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Güvenli Satın Alma — JARVIS</title><link rel="stylesheet" href="/site.css"><script src="/checkout.js" defer></script></head>
+<body>
+<header><a class="brand" href="/">✦ JARVIS</a><nav><a href="/">Ana sayfa</a><a href="/hizmetler">Hizmetler</a><a href="/iletisim">İletişim</a></nav></header>
+<main class="doc">
+<div class="eyebrow">Güvenli ödeme</div><h1>Satın alma</h1>
+<p class="muted">Yalnızca satışa açık ve onaylanmış ürünler burada listelenir. Ödeme, etkinleştirilmiş olması halinde iyzico'nun güvenli ödeme sayfasında tamamlanır.</p>
+<div id="checkout-status" class="notice" role="status">Satış durumu kontrol ediliyor…</div>
+<section id="checkout-content" hidden>
+<div class="card"><h2>Ürün seçimi</h2><label for="product">Satın alınacak hizmet</label><select id="product" required></select><label for="quantity">Adet</label><input id="quantity" type="number" min="1" max="10" value="1" required><p id="product-description" class="muted"></p><p id="product-price" class="price"></p></div>
+<form id="buyer-form" class="card">
+<h2>Fatura bilgileri</h2>
+<p class="muted">Bu bilgiler ödeme sağlayıcısının zorunlu alanları içindir. JARVIS'in bu ödeme formu bilgilerini kendi müşteri tablosuna kaydetmesi amaçlanmamıştır; bilgiler iyzico'ya iletilir.</p>
+<div class="grid">
+<div><label for="name">Ad</label><input id="name" autocomplete="given-name" required maxlength="100"></div>
+<div><label for="surname">Soyad</label><input id="surname" autocomplete="family-name" required maxlength="100"></div>
+<div><label for="identity">T.C. kimlik numarası</label><input id="identity" inputmode="numeric" maxlength="11" pattern="[0-9]{11}" required></div>
+<div><label for="email">E-posta</label><input id="email" type="email" autocomplete="email" required></div>
+<div><label for="phone">Telefon</label><input id="phone" type="tel" autocomplete="tel" required></div>
+<div><label for="city">İl</label><input id="city" autocomplete="address-level2" required></div>
+<div><label for="zip">Posta kodu</label><input id="zip" autocomplete="postal-code"></div>
+</div>
+<label for="address">Fatura adresi</label><textarea id="address" rows="3" autocomplete="street-address" required></textarea>
+<label class="muted"><input id="accept" type="checkbox" required> Ön bilgilendirme ve mesafeli satış koşullarını okudum, kabul ediyorum. <a href="/mesafeli-satis" target="_blank" rel="noopener">Koşulları görüntüle</a>.</label>
+<p class="muted">Kişisel verilerin işlenmesine ilişkin bilgi: <a href="/gizlilik">Gizlilik</a> ve <a href="/kvkk">KVKK</a>.</p>
+<button class="button" id="pay" type="submit">iyzico ile güvenli ödemeye geç</button>
+</form></section>
+<p><a href="/hizmetler">Hizmetlere dön</a></p>
+</main><footer>© JARVIS · Bireysel satıcı</footer>
+</body></html>
