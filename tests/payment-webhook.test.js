@@ -167,3 +167,25 @@ test("a second distinct successful capture for an already-paid order is rejected
   assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
   assert.equal(statements.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
 });
+
+test("refund is rejected when the order has no verified successful capture", async () => {
+  const refundEvent = { ...event, providerEventId: "evt_refund_without_capture", eventType: "payment.refunded", amountMinor: 149000 };
+  const refundRaw = JSON.stringify(refundEvent);
+  const refundSignature = createHmac("sha256", secret).update(refundRaw).digest("hex");
+  const statements = [];
+  const client = {
+    async query(sql) {
+      statements.push(sql);
+      if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "pending" }] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [] };
+      throw new Error("Refund must be rejected before capture lookup or persistence");
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody: refundRaw, signature: refundSignature, secret });
+  assert.equal(result.status, 409);
+  assert.ok(statements.includes("ROLLBACK"));
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
+});
