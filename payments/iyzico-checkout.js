@@ -172,14 +172,53 @@ export async function completeIyziCheckout({ pool, token, env = process.env, fet
       return { status: 409, body: { error: "Sipariş ödeme doğrulaması sırasında değişti." } };
     }
     const eventId = String(result.paymentId);
+    if (order.status === "paid") {
+      const existing = await client.query(
+        `SELECT order_id, amount_minor, currency, verified FROM payment_events
+         WHERE provider = 'iyzico' AND provider_event_id = $1`,
+        [eventId]
+      );
+      const prior = existing.rows[0];
+      if (prior && String(prior.order_id) === String(order.id)
+        && Number(prior.amount_minor) === paidMinor && prior.currency === "TRY" && prior.verified === true) {
+        await client.query("UPDATE iyzico_checkout_sessions SET status = 'succeeded' WHERE token = $1", [token]);
+        await client.query("COMMIT");
+        return { status: 200, body: { ok: true, paid: true, duplicate: true } };
+      }
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Sipariş daha önce farklı bir ödeme olayıyla sonuçlandırılmış." } };
+    }
+    if (order.status !== "pending") {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Yalnızca bekleyen siparişler ödeme ile sonuçlandırılabilir." } };
+    }
     const inserted = await client.query(
       `INSERT INTO payment_events (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
        VALUES ($1, 'iyzico', $2, 'payment.succeeded', $3, 'TRY', true, $4::jsonb)
        ON CONFLICT (provider, provider_event_id) DO NOTHING RETURNING id`,
       [order.id, eventId, paidMinor, JSON.stringify({ paymentId: eventId, token, paymentStatus: result.paymentStatus, fraudStatus: result.fraudStatus, price: result.price, paidPrice: result.paidPrice })]
     );
-    if (inserted.rows[0]) {
-      await client.query("UPDATE orders SET status = 'paid', provider_order_id = $2 WHERE id = $1 AND status = 'pending'", [order.id, eventId]);
+    if (!inserted.rows[0]) {
+      const existing = await client.query(
+        `SELECT order_id, amount_minor, currency, verified FROM payment_events
+         WHERE provider = 'iyzico' AND provider_event_id = $1`,
+        [eventId]
+      );
+      const prior = existing.rows[0];
+      if (prior && String(prior.order_id) === String(order.id)
+        && Number(prior.amount_minor) === paidMinor && prior.currency === "TRY" && prior.verified === true) {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "Ödeme olayı zaten işlendi; sipariş durumu yeniden kontrol edilmeli." } };
+      }
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "iyzico ödeme kimliği başka bir siparişle çakıştı." } };
+    }
+    {
+      const updated = await client.query("UPDATE orders SET status = 'paid', provider_order_id = $2 WHERE id = $1 AND status = 'pending' RETURNING id", [order.id, eventId]);
+      if (!updated.rows[0]) {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "Sipariş ödeme sırasında güncellenemedi." } };
+      }
       await client.query(
         `INSERT INTO ledger_entries (business_id, order_id, entry_type, amount_minor, currency, source, external_reference, description)
          VALUES ($1, $2, 'revenue', $3, 'TRY', 'iyzico:checkout-form', $4, 'iyzico retrieve-confirmed gross payment') ON CONFLICT DO NOTHING`,
