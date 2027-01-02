@@ -140,3 +140,25 @@ test("provider event ID collision with different payment content is rejected", a
   assert.equal(result.status, 409);
   assert.match(result.body.error, /farklı bir ödeme içeriğiyle/);
 });
+
+test("a second distinct successful capture for an already-paid order is rejected", async () => {
+  const secondCapture = { ...event, providerEventId: "evt_second_capture" };
+  const secondRaw = JSON.stringify(secondCapture);
+  const secondSignature = createHmac("sha256", secret).update(secondRaw).digest("hex");
+  const statements = [];
+  const client = {
+    async query(sql) {
+      statements.push(sql);
+      if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("SELECT COALESCE(SUM(amount_minor)") && sql.includes("payment.succeeded")) return { rows: [{ captured_minor: "149000" }] };
+      throw new Error("No second capture may be persisted");
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody: secondRaw, signature: secondSignature, secret });
+  assert.equal(result.status, 409);
+  assert.ok(statements.includes("ROLLBACK"));
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO ledger_entries")), false);
+});
