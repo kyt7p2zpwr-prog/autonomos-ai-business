@@ -36,7 +36,8 @@ test("Checkout Form initialize uses server-side order amount and virtual service
     calls.push({ sql, params });
     if (sql.includes("FROM orders o JOIN products")) return { rows: [{
       id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
-      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "3 kısa video"
+      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "3 kısa video",
+      product_status: "published", business_status: "selling"
     }] };
     return { rows: [] };
   }};
@@ -61,6 +62,24 @@ test("Checkout Form initialize uses server-side order amount and virtual service
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO iyzico_checkout_sessions")), true);
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO customers")), false);
   assert.match(request.options.headers.Authorization, /^IYZWSv2 /);
+});
+
+test("Checkout Form refuses payment when the product or business is no longer selling", async () => {
+  for (const statuses of [
+    { product_status: "draft", business_status: "selling" },
+    { product_status: "published", business_status: "research" }
+  ]) {
+    const result = await initializeIyziCheckout({
+      pool: { query: async () => ({ rows: [{
+        id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+        product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test product",
+        ...statuses
+      }] }) },
+      orderId, input: buyerInput, ip: "127.0.0.1", env,
+      fetchImpl: async () => { throw new Error("iyzico must not be called"); }
+    });
+    assert.equal(result.status, 409);
+  }
 });
 
 test("Checkout Form stays disabled unless explicitly enabled", async () => {
