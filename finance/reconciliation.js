@@ -56,6 +56,9 @@ export function buildFinanceReconciliation({ orders = [], paymentEvents = [], le
   const ordersById = new Map(orders.map(order => [String(order.id), order]));
   const paymentsByOrder = new Map();
   for (const event of verifiedEvents) {
+    // Only successful captures represent the amount paid against an order.
+    // Fees and refunds are reconciled through their own event/ledger categories.
+    if (event.event_type !== "payment.succeeded") continue;
     const key = String(event.order_id);
     const bucket = paymentsByOrder.get(key) || { amount: 0n, currencies: new Set(), eventCount: 0 };
     bucket.amount += amount(event.amount_minor);
