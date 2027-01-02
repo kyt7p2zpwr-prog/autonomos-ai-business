@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createPublicCheckoutOrder, getPublicCheckoutCatalog } from "../payments/public-checkout-service.js";
 
 const productId = "123e4567-e89b-42d3-a456-426614174002";
+const idempotencyKey = "123e4567-e89b-42d3-a456-426614174009";
 const product = {
   id: productId, business_id: "123e4567-e89b-42d3-a456-426614174000",
   name: "Digital service", price_minor: "99000", currency: "TRY",
@@ -49,7 +50,7 @@ test("creates a pending order using the database price and writes an audit event
     release() {}
   };
   const result = await createPublicCheckoutOrder({
-    pool: { connect: async () => client }, productId, quantity: 2,
+    pool: { connect: async () => client }, productId, quantity: 2, idempotencyKey,
     termsAccepted: true, privacyNoticeVersion: "2027-01", expectedPrivacyNoticeVersion: "2027-01"
   });
   assert.equal(result.status, 201);
@@ -71,8 +72,52 @@ test("refuses unpublished products or businesses not in selling status", async (
     release() {}
   };
   const result = await createPublicCheckoutOrder({
-    pool: { connect: async () => client }, productId, quantity: 1,
+    pool: { connect: async () => client }, productId, quantity: 1, idempotencyKey,
     termsAccepted: true, privacyNoticeVersion: "2027-01", expectedPrivacyNoticeVersion: "2027-01"
   });
   assert.equal(result.status, 404);
+});
+
+
+test("reuses the existing order for a retried public checkout request", async () => {
+  const priorOrder = {
+    id: "123e4567-e89b-42d3-a456-426614174003", product_id: productId,
+    quantity: 1, total_minor: "99000", currency: "TRY", status: "pending"
+  };
+  const calls = [];
+  const client = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id, product_id, quantity, total_minor")) return { rows: [priorOrder] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const result = await createPublicCheckoutOrder({
+    pool: { connect: async () => client }, productId, quantity: 1, idempotencyKey,
+    termsAccepted: true, privacyNoticeVersion: "2027-01", expectedPrivacyNoticeVersion: "2027-01"
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.reused, true);
+  assert.equal(result.body.order.id, priorOrder.id);
+  assert.equal(calls.some(call => call.sql.includes("INSERT INTO orders")), false);
+  assert.equal(calls.at(-1).sql, "COMMIT");
+});
+
+test("rejects reuse of an idempotency key for a different product or quantity", async () => {
+  const client = {
+    async query(sql) {
+      if (sql.includes("SELECT id, product_id, quantity, total_minor")) return { rows: [{
+        id: "123e4567-e89b-42d3-a456-426614174003", product_id: productId,
+        quantity: 2, total_minor: "198000", currency: "TRY", status: "pending"
+      }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const result = await createPublicCheckoutOrder({
+    pool: { connect: async () => client }, productId, quantity: 1, idempotencyKey,
+    termsAccepted: true, privacyNoticeVersion: "2027-01", expectedPrivacyNoticeVersion: "2027-01"
+  });
+  assert.equal(result.status, 409);
 });
