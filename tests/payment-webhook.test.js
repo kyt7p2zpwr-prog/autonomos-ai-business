@@ -96,3 +96,24 @@ test("signed provider fee is recorded as a fee, never gross revenue", async () =
   assert.ok(statements.some(sql => sql.includes("'fee'")));
   assert.equal(statements.some(sql => sql.includes("'revenue'")), false);
 });
+
+test("cumulative refunds cannot exceed the original order amount", async () => {
+  const refundEvent = { ...event, providerEventId: "evt_refund_over", eventType: "payment.partially_refunded", amountMinor: 200 };
+  const refundRaw = JSON.stringify(refundEvent);
+  const refundSignature = createHmac("sha256", secret).update(refundRaw).digest("hex");
+  const statements = [];
+  const client = {
+    async query(sql) {
+      statements.push(sql);
+      if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "1000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("SELECT COALESCE(SUM(amount_minor)")) return { rows: [{ refunded_minor: "900" }] };
+      throw new Error("No payment event should be inserted for an over-refund");
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody: refundRaw, signature: refundSignature, secret });
+  assert.equal(result.status, 409);
+  assert.ok(statements.includes("ROLLBACK"));
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
+});
