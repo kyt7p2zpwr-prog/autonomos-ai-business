@@ -89,63 +89,113 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
   if (!uuidPattern.test(String(orderId || ""))) return { status: 400, body: { error: "Geçerli sipariş numarası gerekli." } };
   const buyerResult = normalizeBuyer(input, ip);
   if (buyerResult.error) return { status: 400, body: { error: buyerResult.error } };
-  const orderResult = await pool.query(
-    `SELECT o.id, o.total_minor, o.currency, o.status, p.id AS product_id, p.name AS product_name,
-            p.status AS product_status, b.status AS business_status
-     FROM orders o JOIN products p ON p.id = o.product_id
-     JOIN businesses b ON b.id = o.business_id WHERE o.id = $1`,
-    [orderId]
-  );
-  const order = orderResult.rows[0];
-  if (!order) return { status: 404, body: { error: "Sipariş bulunamadı." } };
-  if (order.product_status !== "published" || order.business_status !== "selling") {
-    return { status: 409, body: { error: "Ürün veya işletme satışa kapatıldığı için ödeme başlatılamaz." } };
-  }
-  if (order.status !== "pending") return { status: 409, body: { error: "Yalnızca bekleyen siparişler için ödeme başlatılabilir." } };
-  if (order.currency !== "TRY") return { status: 409, body: { error: "Bu iyzico akışı şu anda yalnızca TRY siparişlerini destekliyor." } };
 
-  const amount = toMajor(order.total_minor);
-  const address = {
-    address: buyerResult.value.registrationAddress,
-    contactName: `${buyerResult.value.name} ${buyerResult.value.surname}`,
-    city: buyerResult.value.city,
-    country: buyerResult.value.country,
-    ...(buyerResult.value.zipCode ? { zipCode: buyerResult.value.zipCode } : {})
-  };
-  const payload = {
-    locale: "tr",
-    conversationId: order.id,
-    price: amount,
-    paidPrice: amount,
-    currency: "TRY",
-    basketId: order.id,
-    paymentGroup: "PRODUCT",
-    callbackUrl: `${String(env.PUBLIC_BASE_URL || "").replace(/\/$/, "")}/api/payments/iyzico/callback`,
-    buyer: buyerResult.value,
-    billingAddress: address,
-    basketItems: [{
-      id: order.product_id,
-      name: String(order.product_name).slice(0, 100),
-      category1: "Dijital Hizmet",
-      itemType: "VIRTUAL",
-      price: amount
-    }]
-  };
-  if (!payload.callbackUrl.startsWith("https://")) return { status: 503, body: { error: "PUBLIC_BASE_URL geçerli HTTPS adresi olarak yapılandırılmalı." } };
-  const provider = await iyzicoPost({ env, uriPath: INIT_PATH, payload, fetchImpl });
-  if (!provider.ok) return { status: provider.status, body: { error: provider.error, providerCode: provider.providerCode } };
-  const token = String(provider.data.token || "");
-  const paymentPageUrl = String(provider.data.paymentPageUrl || "");
-  if (!token || !isAllowedPaymentPageUrl(paymentPageUrl)) {
-    return { status: 502, body: { error: "iyzico güvenli ödeme sayfası yanıtı doğrulanamadı." } };
+  // Serialize checkout initialization per order. The row lock remains held while
+  // contacting iyzico so concurrent requests reuse one live hosted-payment session.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const orderResult = await client.query(
+      `SELECT o.id, o.total_minor, o.currency, o.status, p.id AS product_id, p.name AS product_name,
+              p.status AS product_status, b.status AS business_status
+       FROM orders o JOIN products p ON p.id = o.product_id
+       JOIN businesses b ON b.id = o.business_id WHERE o.id = $1
+       FOR UPDATE OF o`,
+      [orderId]
+    );
+    const order = orderResult.rows[0];
+    if (!order) {
+      await client.query("ROLLBACK");
+      return { status: 404, body: { error: "Sipariş bulunamadı." } };
+    }
+    if (order.product_status !== "published" || order.business_status !== "selling") {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Ürün veya işletme satışa kapatıldığı için ödeme başlatılamaz." } };
+    }
+    if (order.status !== "pending") {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Yalnızca bekleyen siparişler için ödeme başlatılabilir." } };
+    }
+    if (order.currency !== "TRY") {
+      await client.query("ROLLBACK");
+      return { status: 409, body: { error: "Bu iyzico akışı şu anda yalnızca TRY siparişlerini destekliyor." } };
+    }
+
+    const activeSession = await client.query(
+      `SELECT payment_page_url, expires_at FROM iyzico_checkout_sessions
+       WHERE order_id = $1 AND status = 'initialized' AND expires_at > now()
+       ORDER BY created_at DESC LIMIT 1`,
+      [order.id]
+    );
+    if (activeSession.rows[0]) {
+      const existingUrl = activeSession.rows[0].payment_page_url;
+      await client.query("COMMIT");
+      if (existingUrl && isAllowedPaymentPageUrl(existingUrl)) {
+        return { status: 200, body: { ok: true, paymentPageUrl: existingUrl, expiresInSeconds: 1800, reused: true } };
+      }
+      return { status: 409, body: { error: "Bu sipariş için zaten bir ödeme oturumu açık. Güvenlik nedeniyle yeni tahsilat oturumu başlatılmadı; mevcut oturumun süresi dolduktan sonra tekrar deneyin." } };
+    }
+
+    const amount = toMajor(order.total_minor);
+    const address = {
+      address: buyerResult.value.registrationAddress,
+      contactName: `${buyerResult.value.name} ${buyerResult.value.surname}`,
+      city: buyerResult.value.city,
+      country: buyerResult.value.country,
+      ...(buyerResult.value.zipCode ? { zipCode: buyerResult.value.zipCode } : {})
+    };
+    const payload = {
+      locale: "tr",
+      conversationId: order.id,
+      price: amount,
+      paidPrice: amount,
+      currency: "TRY",
+      basketId: order.id,
+      paymentGroup: "PRODUCT",
+      callbackUrl: `${String(env.PUBLIC_BASE_URL || "").replace(/\/$/, "")}/api/payments/iyzico/callback`,
+      buyer: buyerResult.value,
+      billingAddress: address,
+      basketItems: [{
+        id: order.product_id,
+        name: String(order.product_name).slice(0, 100),
+        category1: "Dijital Hizmet",
+        itemType: "VIRTUAL",
+        price: amount
+      }]
+    };
+    if (!payload.callbackUrl.startsWith("https://")) {
+      await client.query("ROLLBACK");
+      return { status: 503, body: { error: "PUBLIC_BASE_URL geçerli HTTPS adresi olarak yapılandırılmalı." } };
+    }
+    const provider = await iyzicoPost({ env, uriPath: INIT_PATH, payload, fetchImpl });
+    if (!provider.ok) {
+      await client.query("ROLLBACK");
+      return { status: provider.status, body: { error: provider.error, providerCode: provider.providerCode } };
+    }
+    const token = String(provider.data.token || "");
+    const paymentPageUrl = String(provider.data.paymentPageUrl || "");
+    if (!token || !isAllowedPaymentPageUrl(paymentPageUrl)) {
+      await client.query("ROLLBACK");
+      return { status: 502, body: { error: "iyzico güvenli ödeme sayfası yanıtı doğrulanamadı." } };
+    }
+    const inserted = await client.query(
+      `INSERT INTO iyzico_checkout_sessions (order_id, token, conversation_id, status, expires_at, payment_page_url)
+       VALUES ($1, $2, $3, 'initialized', now() + interval '30 minutes', $4)
+       ON CONFLICT (token) DO NOTHING RETURNING id`,
+      [order.id, token, order.id, paymentPageUrl]
+    );
+    if (!inserted.rows[0]) {
+      await client.query("ROLLBACK");
+      return { status: 502, body: { error: "iyzico ödeme oturumu güvenli biçimde kaydedilemedi." } };
+    }
+    await client.query("COMMIT");
+    return { status: 201, body: { ok: true, paymentPageUrl, expiresInSeconds: 1800 } };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally {
+    client.release();
   }
-  await pool.query(
-    `INSERT INTO iyzico_checkout_sessions (order_id, token, conversation_id, status, expires_at)
-     VALUES ($1, $2, $3, 'initialized', now() + interval '30 minutes')
-     ON CONFLICT (token) DO NOTHING`,
-    [order.id, token, order.id]
-  );
-  return { status: 201, body: { ok: true, paymentPageUrl, expiresInSeconds: 1800 } };
 }
 
 export async function completeIyziCheckout({ pool, token, env = process.env, fetchImpl = fetch }) {
