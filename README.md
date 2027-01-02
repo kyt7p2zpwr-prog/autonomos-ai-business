@@ -6,9 +6,9 @@ JARVIS! is being converted from a virtual business simulator into a real-world a
 
 The public root URL serves the JARVIS service information site; the legacy simulator/admin UI is preserved at `/app`. Public pages are available at `/hizmetler`, `/mesafeli-satis`, `/iptal-iade`, `/gizlilik`, `/kvkk`, and `/iletisim`.
 
-The current service offer is a draft: three 15–30 second vertical video edits for 990 TRY, based on customer-supplied materials, including basic editing, captions, a simple cover, and one revision. The site explicitly identifies the seller type as an individual seller, consistent with the current iyzico application. It does not invent or publicly expose the applicant's name, address, tax details, phone, or email; those fields remain placeholders until verified against the application and official records. Checkout remains disabled until the individual seller disclosures, tax/invoice process, contact details, final legal notices, and real payment flow are complete.
+No paid offer is currently confirmed or published. The public pages describe JARVIS as a multi-business-model AI business platform; candidate models include software/API, digital assets, content/media, licensing, subscriptions, professional services, affiliate/commission, marketplaces, advertising, and partnerships. These are evaluation areas, not claims that each offer is already available or generating revenue. The database currently contains draft product records only. Seller identity, address, tax/invoice process, contact details, privacy disclosures, and final legal notices must be verified before any public sale. Checkout remains disabled until an actual offer and price are explicitly approved, required seller/legal details are completed, and the sandbox/live payment flow is tested.
 
-The previous simulator UI is preserved at `/app`. The public site is code-complete as a review draft, not yet deployed or ready for live checkout. iyzico approval is not guaranteed.
+The previous simulator UI is preserved at `/app`. The public site is a review draft, not yet confirmed sales-ready or deployed from the current development branch. iyzico approval is not guaranteed.
 
 ## Current real-business backend foundation
 
