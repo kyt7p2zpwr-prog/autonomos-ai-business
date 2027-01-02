@@ -177,3 +177,43 @@ test("World Bank parser filters rows to the selected country by default", () => 
   assert.equal(items[0].metadata.countryCode, "TUR");
   assert.equal(items[0].sourceId, "worldbank_gdp_tur");
 });
+
+test("preserves the selected country when stale evidence is refreshed", async () => {
+  const fetchUrls = [];
+  const pool = {
+    async query(sql) {
+      if (sql.includes("MAX(observed_at)")) return { rows: [{ latest_observed_at: "2026-12-27T00:00:00.000Z" }] };
+      if (sql.startsWith("SELECT id, workspace_id FROM businesses")) {
+        return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174000", workspace_id: "123e4567-e89b-42d3-a456-426614174001" }] };
+      }
+      if (sql.includes("INSERT INTO research_evidence")) return { rowCount: 0, rows: [] };
+      return { rowCount: 1, rows: [] };
+    },
+  };
+  const fetchImpl = async url => {
+    fetchUrls.push(url);
+    if (url.includes("api.worldbank.org")) {
+      assert.match(url, /\/country\/DEU\/indicator\//);
+      return {
+        ok: true,
+        headers: { get: () => "100" },
+        json: async () => [{}, [{
+          countryiso3code: "DEU", date: "2024", value: 10,
+          country: { value: "Germany" },
+        }]],
+      };
+    }
+    const body = url.includes("ecb.europa.eu") ? rss : eurostatRss;
+    return { ok: true, headers: { get: () => String(Buffer.byteLength(body)) }, text: async () => body };
+  };
+  const result = await refreshResearchEvidenceIfStale({
+    pool,
+    businessId: "123e4567-e89b-42d3-a456-426614174000",
+    countryCode: "DEU",
+    fetchImpl,
+    now: () => new Date("2026-12-28T12:00:00.000Z"),
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.researchCountry, "DEU");
+  assert.equal(fetchUrls.filter(url => url.includes("api.worldbank.org")).length, 6);
+});
