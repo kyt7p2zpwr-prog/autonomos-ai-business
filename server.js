@@ -43,6 +43,7 @@ async function body(req) {
     raw += chunk;
     if (raw.length > maxBody) throw new Error("İstek boyutu sınırı aşıldı.");
   }
+  req.rawBody = raw;
   const parsed = JSON.parse(raw || "{}");
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new SyntaxError("JSON nesnesi gerekli.");
   return parsed;
