@@ -91,7 +91,13 @@ while (true) {
         console.log(`Completed autonomy task ${task.id}; no external action was performed.`);
       } catch (error) {
         console.error(`Autonomy task ${task.id} failed:`, error.message);
-        // The lease expires and the server retries it up to the configured attempt limit.
+        try {
+          await request(`${apiBase}/api/worker/autonomy/fail`, {
+            taskId: task.id, leaseToken: task.leaseToken, error: error.message,
+          });
+        } catch (reportError) {
+          console.error("Could not report autonomy task failure; lease will expire automatically:", reportError.message);
+        }
       }
       continue;
     }
