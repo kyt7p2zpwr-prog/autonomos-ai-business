@@ -90,6 +90,30 @@ test("reuses an existing active hosted-payment session instead of initializing a
   assert.equal(calls.some(sql => sql.includes("INSERT INTO iyzico_checkout_sessions")), false);
 });
 
+test("blocks a new checkout after local expiry until the previous provider session is resolved", async () => {
+  const calls = [];
+  const pool = { async query(sql) {
+    calls.push(sql);
+    if (sql.includes("FROM orders o JOIN products")) return { rows: [{
+      id: orderId, total_minor: "99000", currency: "TRY", status: "pending",
+      product_id: "123e4567-e89b-42d3-a456-426614174002", product_name: "Test",
+      product_status: "published", business_status: "selling"
+    }] };
+    if (sql.includes("FROM iyzico_checkout_sessions")) return { rows: [{
+      payment_page_url: "https://sandbox-cpp.iyzipay.com?token=expired-token-12345678",
+      status: "initialized", expires_at: new Date(Date.now() - 60000).toISOString()
+    }] };
+    return { rows: [] };
+  }};
+  const result = await initializeIyziCheckout({
+    pool, orderId, input: buyerInput, ip: "127.0.0.1", env,
+    fetchImpl: async () => { throw new Error("must not create another provider payment session"); }
+  });
+  assert.equal(result.status, 409);
+  assert.match(result.body.error, /Çift tahsilat riskini önlemek/);
+  assert.equal(calls.some(sql => sql.includes("INSERT INTO iyzico_checkout_sessions")), false);
+});
+
 test("blocks a second checkout while the first payment is under provider fraud review", async () => {
   const pool = { async query(sql) {
     if (sql.includes("FROM orders o JOIN products")) return { rows: [{
