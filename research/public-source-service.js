@@ -28,6 +28,9 @@ export const WORLD_BANK_INDICATORS = Object.freeze([
   { id: "worldbank_gdp", code: "NY.GDP.MKTP.CD", label: "GDP (current US$)", unit: "US$" },
   { id: "worldbank_population", code: "SP.POP.TOTL", label: "Population, total", unit: "people" },
   { id: "worldbank_internet_use", code: "IT.NET.USER.ZS", label: "Individuals using the Internet", unit: "% of population" },
+  { id: "worldbank_unemployment", code: "SL.UEM.TOTL.ZS", label: "Unemployment, total", unit: "% of labor force" },
+  { id: "worldbank_inflation", code: "FP.CPI.TOTL.ZG", label: "Inflation, consumer prices", unit: "% annual" },
+  { id: "worldbank_exports", code: "NE.EXP.GNFS.CD", label: "Exports of goods and services", unit: "current US$" },
 ]);
 
 function decodeXml(value) {
@@ -112,11 +115,13 @@ export function parseResearchFeed(xml, feed) {
 }
 
 
-export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl) {
+export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl, countryCode = "TUR") {
+  const scope = String(countryCode || "TUR").toUpperCase();
+  if (!/^(?:[A-Z]{3}|ALL)$/.test(scope)) throw new Error("World Bank country scope is invalid.");
   if (!Array.isArray(payload) || !Array.isArray(payload[1])) {
     throw new Error("World Bank API returned an unexpected response.");
   }
-  return payload[1].map(row => {
+  return payload[1].filter(row => scope === "ALL" || String(row?.countryiso3code || "").toUpperCase() === scope).map(row => {
     if (row?.value === null || row?.value === undefined || row?.value === "") return null;
     const value = Number(row.value);
     const countryCode = String(row?.countryiso3code || "").toUpperCase();
@@ -129,7 +134,7 @@ export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl) {
       .update([indicator.id, countryCode, year, String(value)].join("\n"))
       .digest("hex");
     return {
-      sourceId: indicator.id,
+      sourceId: indicator.id + "_" + scope.toLowerCase(),
       sourceName,
       publisher: "World Bank",
       sourceKind: "official_macro_indicator",
@@ -151,8 +156,10 @@ export function parseWorldBankIndicatorResponse(payload, indicator, sourceUrl) {
   }).filter(Boolean).slice(0, 300);
 }
 
-async function fetchWorldBankIndicator(indicator, fetchImpl) {
-  const url = new URL("https://api.worldbank.org/v2/country/all/indicator/" + indicator.code);
+async function fetchWorldBankIndicator(indicator, fetchImpl, countryCode = "TUR") {
+  const scope = String(countryCode || "TUR").toUpperCase();
+  if (!/^(?:[A-Z]{3}|ALL)$/.test(scope)) throw new Error("World Bank country scope is invalid.");
+  const url = new URL("https://api.worldbank.org/v2/country/" + scope + "/indicator/" + indicator.code);
   url.searchParams.set("format", "json");
   url.searchParams.set("mrnev", "1");
   url.searchParams.set("per_page", "300");
@@ -171,7 +178,7 @@ async function fetchWorldBankIndicator(indicator, fetchImpl) {
   const payload = await response.json();
   return {
     sourceUrl: url.toString(),
-    items: parseWorldBankIndicatorResponse(payload, indicator, url.toString()),
+    items: parseWorldBankIndicatorResponse(payload, indicator, url.toString(), scope),
   };
 }
 
@@ -228,7 +235,11 @@ async function insertEvidenceBatch({ pool, businessId, items, now, metadataFor }
   return result.rowCount || 0;
 }
 
-export async function ingestPublicResearchSources({ pool, businessId, fetchImpl = fetch, now = () => new Date() }) {
+export async function ingestPublicResearchSources({ pool, businessId, countryCode = "TUR", fetchImpl = fetch, now = () => new Date() }) {
+  const researchCountry = String(countryCode || "TUR").toUpperCase();
+  if (!/^(?:[A-Z]{3}|ALL)$/.test(researchCountry)) {
+    return { status: 400, body: { error: "Geçerli ISO-3 ülke kodu gerekli." } };
+  }
   if (!uuidPattern.test(String(businessId || ""))) {
     return { status: 400, body: { error: "Geçerli businessId gerekli." } };
   }
@@ -245,7 +256,7 @@ export async function ingestPublicResearchSources({ pool, businessId, fetchImpl 
     }),
     ...WORLD_BANK_INDICATORS.map(async indicator => {
       try {
-        const { items } = await fetchWorldBankIndicator(indicator, fetchImpl);
+        const { items } = await fetchWorldBankIndicator(indicator, fetchImpl, researchCountry);
         return { sourceId: indicator.id, items, metadataFor: item => item.metadata };
       } catch (error) {
         return { sourceId: indicator.id, error };
@@ -286,7 +297,8 @@ export async function ingestPublicResearchSources({ pool, businessId, fetchImpl 
       insertedCount,
       observedAt: now().toISOString(),
       sources: sourceResults,
-      note: "Yalnızca sabit izin listesindeki resmî kamu kaynakları ve makro göstergeler alındı. Bunlar tek başına pazar talebini veya gelir potansiyelini kanıtlamaz.",
+      researchCountry,
+      note: "Yalnızca sabit izin listesindeki resmî kamu kaynakları ve seçilen ülkenin makro göstergeleri alındı. Makro veriler tek başına müşteri talebini veya gelir potansiyelini kanıtlamaz.",
     },
   };
 }
