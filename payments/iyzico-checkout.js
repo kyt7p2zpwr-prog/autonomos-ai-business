@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 
 const INIT_PATH = "/payment/iyzipos/checkoutform/initialize/auth/ecom";
 const RETRIEVE_PATH = "/payment/iyzipos/checkoutform/auth/ecom/detail";
@@ -61,13 +62,13 @@ function normalizeBuyer(input, ip) {
     city: text(address.city, 100),
     country: text(address.country, 100) || "Turkey",
     zipCode: text(address.zipCode, 20),
-    ip: text(ip, 64) || "127.0.0.1"
+    ip: text(ip, 64)
   };
   if (!normalized.name || !normalized.surname || !/^\d{11}$/.test(normalized.identityNumber)
     || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized.email)
     || !/^\+?[0-9]{10,15}$/.test(normalized.gsmNumber.replace(/[\s()-]/g, ""))
-    || !normalized.registrationAddress || !normalized.city) {
-    return { error: "iyzico için alıcı adı, soyadı, T.C. kimlik numarası, e-posta, telefon ve fatura adresi eksiksiz olmalı." };
+    || !normalized.registrationAddress || !normalized.city || isIP(normalized.ip) === 0) {
+    return { error: "iyzico için alıcı bilgileri, fatura adresi ve doğrulanabilir istemci IP adresi eksiksiz olmalı." };
   }
   return { value: normalized };
 }
