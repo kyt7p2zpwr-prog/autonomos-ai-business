@@ -352,7 +352,7 @@ export async function failAutonomyTask({ pool, taskId, leaseToken, error }) {
       }
     }
     await client.query(
-      "INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details) VALUES ($1, 'worker', $2, 'autonomy.task.failed', $3::jsonb)",
+      "INSERT INTO audit_events (business_id, actor_type, actor_id, event_type, details) VALUES ($1, 'system', $2, 'autonomy.task.failed', $3::jsonb)",
       [task.business_id, task.id, JSON.stringify({ taskId: task.id, runId: task.run_id, attempts: task.attempts, status: task.status, error: reason })],
     );
     await client.query("COMMIT");
