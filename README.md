@@ -152,3 +152,13 @@ JARVIS is an autonomous business-creation and operations platform, not primarily
 - A tested pause/stop control, failure recovery, monitoring, and an operator-visible activity log.
 
 A product storefront or payment provider may be used as one optional revenue channel, but neither is a prerequisite nor the definition of JARVIS. Until the relevant evidence exists, describe outcomes as research, plans, prototypes, pending actions, or simulated values—not completed real-world work, revenue, cash, or profit.
+
+
+## Public website checkout (gated)
+
+- Public pages are served from the existing gateway website; the buyer checkout is available at `/satinal`.
+- The service page links to the checkout page. The page displays only products returned by `GET /api/checkout/catalog`, which requires both a published product and a business in `selling` status.
+- The browser creates a pending order through `POST /api/checkout/orders`, accepts the current privacy-notice version and terms, then initializes iyzico Checkout Form and redirects only to an allow-listed iyzico HTTPS payment host.
+- The checkout page remains unavailable for actual purchases unless `PUBLIC_CHECKOUT_ENABLED=true`, `IYZICO_CHECKOUT_ENABLED=true`, valid provider credentials, a public HTTPS base URL, a current privacy-notice version, and an approved published product are configured.
+- Buyer identity/contact/billing fields are sent to iyzico; the JARVIS checkout adapter does not persist those fields in its customer tables. The legal notices and seller details still require final review.
+- No live order, payment, or revenue is claimed. Do not activate until the live product and price are reconciled with the seller's actual offer.
