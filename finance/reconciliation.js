@@ -70,9 +70,17 @@ export function buildFinanceReconciliation({ orders = [], paymentEvents = [], le
   for (const entry of ledgerEntries) {
     if (!entry.order_id) continue;
     const key = String(entry.order_id);
-    const bucket = ledgerByOrder.get(key) || { currencies: new Set(), entryCount: 0 };
-    bucket.currencies.add(String(entry.currency || "UNK").trim().toUpperCase());
+    const bucket = ledgerByOrder.get(key) || {
+      currencies: new Set(), entryCount: 0, revenueAmount: 0n, revenueCurrencies: new Set(), revenueEntryCount: 0
+    };
+    const currency = String(entry.currency || "UNK").trim().toUpperCase();
+    bucket.currencies.add(currency);
     bucket.entryCount += 1;
+    if (entry.entry_type === "revenue") {
+      bucket.revenueAmount += amount(entry.amount_minor);
+      bucket.revenueCurrencies.add(currency);
+      bucket.revenueEntryCount += 1;
+    }
     ledgerByOrder.set(key, bucket);
   }
   const discrepancies = [];
@@ -94,6 +102,20 @@ export function buildFinanceReconciliation({ orders = [], paymentEvents = [], le
       discrepancies.push({ type: "verified_payment_without_ledger_entry", orderId });
     } else if (ledger.currencies.size !== 1 || !ledger.currencies.has(orderCurrency)) {
       discrepancies.push({ type: "ledger_currency_mismatch", orderId, orderCurrency, ledgerCurrencies: [...ledger.currencies] });
+    }
+    if (!ledger || ledger.revenueEntryCount === 0) {
+      discrepancies.push({ type: "verified_payment_without_revenue_ledger_entry", orderId });
+    } else {
+      if (ledger.revenueCurrencies.size !== 1 || !ledger.revenueCurrencies.has(orderCurrency)) {
+        discrepancies.push({ type: "revenue_ledger_currency_mismatch", orderId, orderCurrency, revenueLedgerCurrencies: [...ledger.revenueCurrencies] });
+      }
+      if (ledger.revenueAmount !== payment.amount) {
+        discrepancies.push({
+          type: "revenue_ledger_amount_mismatch", orderId,
+          verifiedPaymentAmountMinor: payment.amount.toString(),
+          revenueLedgerAmountMinor: ledger.revenueAmount.toString()
+        });
+      }
     }
   }
   for (const order of orders) {
