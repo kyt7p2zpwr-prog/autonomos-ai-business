@@ -92,7 +92,9 @@ export async function initializeIyziCheckout({ pool, orderId, input, ip, env = p
 
   // Serialize checkout initialization per order. The row lock remains held while
   // contacting iyzico so concurrent requests reuse one live hosted-payment session.
-  const client = await pool.connect();
+  const client = typeof pool.connect === "function"
+    ? await pool.connect()
+    : { query: pool.query.bind(pool), release() {} };
   try {
     await client.query("BEGIN");
     const orderResult = await client.query(
