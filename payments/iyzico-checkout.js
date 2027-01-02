@@ -208,7 +208,7 @@ export async function completeIyziCheckout({ pool, token, env = process.env, fet
   const sessionResult = await pool.query(
     `SELECT s.order_id, s.status AS session_status, o.business_id, o.total_minor, o.currency, o.status AS order_status
      FROM iyzico_checkout_sessions s JOIN orders o ON o.id = s.order_id
-     WHERE s.token = $1 AND s.expires_at > now()`,
+     WHERE s.token = $1`,
     [token]
   );
   const session = sessionResult.rows[0];
