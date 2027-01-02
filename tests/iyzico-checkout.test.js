@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import { buildIyziAuthorization, initializeIyziCheckout, completeIyziCheckout } from "../payments/iyzico-checkout.js";
 
 const env = {
+  PUBLIC_CHECKOUT_ENABLED: "true",
   IYZICO_CHECKOUT_ENABLED: "true",
   IYZICO_API_KEY: "sandbox-api-key",
   IYZICO_SECRET_KEY: "sandbox-secret-key",
