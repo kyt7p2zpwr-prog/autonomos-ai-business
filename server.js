@@ -239,7 +239,10 @@ const server = http.createServer(async (req, res) => {
       if (!rateLimit(req)) return send(res, 429, { error: "Dakikalık istek sınırına ulaşıldı." });
       if (!dbConfigured || !pool || !await databaseReady) return send(res, 503, { error: "Sipariş veritabanı şu anda kullanılamıyor." });
       const input = await body(req);
-      const result = await initializeIyziCheckout({ pool, orderId: input.orderId, input, ip: req.socket.remoteAddress, env: process.env });
+      // Render traffic passes through Cloudflare; CF-Connecting-IP is the edge-provided client address.
+      // Do not trust X-Forwarded-For here: caller-supplied values can be appended by proxies.
+      const clientIp = typeof req.headers["cf-connecting-ip"] === "string" ? req.headers["cf-connecting-ip"] : "";
+      const result = await initializeIyziCheckout({ pool, orderId: input.orderId, input, ip: clientIp, env: process.env });
       return send(res, result.status, result.body);
     }
     if (req.method === "POST" && url.pathname === "/api/payments/iyzico/callback") {
