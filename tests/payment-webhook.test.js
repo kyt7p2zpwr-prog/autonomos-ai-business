@@ -44,6 +44,7 @@ test("duplicate provider event is idempotent and does not create a second ledger
       calls.push(sql);
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
       if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [{ order_id: orderId, event_type: "payment.succeeded", amount_minor: "149000", currency: "TRY" }] };
       return { rows: [] };
     },
     release() {}
@@ -116,4 +117,22 @@ test("cumulative refunds cannot exceed the original order amount", async () => {
   assert.equal(result.status, 409);
   assert.ok(statements.includes("ROLLBACK"));
   assert.equal(statements.some(sql => sql.includes("INSERT INTO payment_events")), false);
+});
+
+test("provider event ID collision with different payment content is rejected", async () => {
+  const conflictingEvent = { ...event, orderId: "123e4567-e89b-42d3-a456-426614174099", amountMinor: 149000 };
+  const conflictingRaw = JSON.stringify(conflictingEvent);
+  const conflictingSignature = createHmac("sha256", secret).update(conflictingRaw).digest("hex");
+  const client = {
+    async query(sql) {
+      if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: conflictingEvent.orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "pending" }] };
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [{ order_id: orderId, event_type: "payment.succeeded", amount_minor: "149000", currency: "TRY" }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const result = await ingestNormalizedPaymentWebhook({ pool: { connect: async () => client }, provider: "example-pay", rawBody: conflictingRaw, signature: conflictingSignature, secret });
+  assert.equal(result.status, 409);
+  assert.match(result.body.error, /farklı bir ödeme içeriğiyle/);
 });
