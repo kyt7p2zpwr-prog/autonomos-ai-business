@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "../agents/autonomy-engine.js";
+import { startAutonomyRun, listAutonomyTasks, claimAutonomyTask, completeAutonomyTask, failAutonomyTask, pauseAutonomyRun, resumeAutonomyRun } from "../agents/autonomy-engine.js";
 
 const businessId = "11111111-1111-4111-8111-111111111111";
 const agentId = "22222222-2222-4222-8222-222222222222";
@@ -114,6 +114,29 @@ test("persists the terminal run state from explicit outcome counts", async () =>
   const finalize = pool.calls.find(call => call.sql.includes("UPDATE autonomy_runs SET status = $2"));
   assert.ok(finalize);
   assert.equal(finalize.params[1], "completed");
+});
+
+test("requeues a failed worker task immediately while retry attempts remain", async () => {
+  const pool = transactionalPool();
+  const result = await failAutonomyTask({ pool, taskId, leaseToken, error: "Ollama timeout" });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.task.status, "queued");
+  assert.equal(result.body.retried, true);
+  const update = pool.calls.find(call => call.sql.includes("UPDATE autonomy_tasks SET") && call.sql.includes("last_error = $3"));
+  assert.ok(update);
+  assert.match(update.sql, /attempts >= 3 THEN 'failed' ELSE 'queued'/);
+});
+
+test("rejects a failed-task report with an expired or mismatched lease", async () => {
+  const pool = transactionalPool();
+  const client = await pool.connect();
+  client.query = async (sql) => {
+    pool.calls.push({ sql });
+    if (sql.includes("UPDATE autonomy_tasks SET") && sql.includes("last_error = $3")) return { rows: [] };
+    return { rows: [] };
+  };
+  const result = await failAutonomyTask({ pool, taskId, leaseToken, error: "timeout" });
+  assert.equal(result.status, 409);
 });
 
 test("pauses a running cycle and releases active task leases", async () => {
