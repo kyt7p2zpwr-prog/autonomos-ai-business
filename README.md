@@ -26,6 +26,7 @@ Optional model provider (not needed for database functions):
 - `AI_BASE_URL`: OpenAI-compatible API base URL (default `https://api.openai.com/v1`).
 - `AI_API_KEY`: provider key, server-side only.
 - `AI_MODEL`: model identifier (default `gpt-4o-mini`).
+- `PAYMENT_WEBHOOK_SECRET_<PROVIDER>`: provider-specific shared secret for the normalized webhook adapter, at least 32 characters. Example: `PAYMENT_WEBHOOK_SECRET_EXAMPLE_PAY`. Never commit it or expose it to the browser. This endpoint accepts the JARVIS normalized HMAC-SHA256 contract, not arbitrary provider-native signatures.
 - `PORT`: hosting platform supplied port.
 
 Optional local AI worker:
@@ -64,6 +65,15 @@ All `/api/real/*` endpoints except the status endpoint require the signed browse
 - `GET /api/real/agents?businessId=...`: list the six seeded agent-role records for one business.
 - `GET|POST /api/real/customers`: list or create customer records. Creation requires an explicit consent flag plus recorded consent source, purpose, timestamp (server-generated), and privacy-notice version. This records an auditable assertion; it does not independently prove who clicked or that a legally sufficient notice was shown.
 - `GET|POST /api/real/orders`: list orders or create a pending order for a published product. The server calculates the total from the database price; clients cannot set the amount. Order creation does not charge the customer and returns `payment.status: not_started`.
+
+### Payment webhook adapter (normalized HMAC contract)
+
+- `POST /api/payments/webhook/:provider` is a public provider callback; it does not use the owner browser session. It is rate-limited and requires a configured `PAYMENT_WEBHOOK_SECRET_<PROVIDER>`.
+- The adapter verifies `x-jarvis-signature` as a hex HMAC-SHA256 of the exact raw UTF-8 request body using that provider's secret. Secrets must be at least 32 characters. Event IDs are idempotent per provider.
+- The signed JSON body must be normalized to: `{ "orderId": "<UUID>", "providerEventId": "<unique-id>", "eventType": "payment.succeeded|payment.failed|payment.refunded|payment.partially_refunded", "amountMinor": 12345, "currency": "TRY" }`.
+- A successful payment must exactly match the order amount and currency before the order is marked paid and gross revenue is recorded. Full and partial refunds create refund ledger entries. Invalid signatures and mismatched totals are rejected; duplicate events do not create duplicate entries.
+- This is a generic normalized adapter contract, not a claim that iyzico, Stripe, PayTR or another provider's native webhook signature/payload is already integrated. A provider-specific trusted adapter or gateway must verify the provider's native signature and map its event into this contract before forwarding it. Do not point a live provider directly at this endpoint until that adapter is implemented and tested.
+- Provider processing fees and settlement/bank reconciliation are not yet imported automatically. Net proceeds must not be reported until those records are independently reconciled.
 
 Money is stored as integer minor units (kuruş). Product and opportunity IDs are checked against their business association. An order remains pending/unpaid until a payment provider confirms it. No checkout URL, payment capture, fulfilment, or revenue posting is implemented by these endpoints. Public product details are viewable, but no purchase can be completed yet. Customer records require an explicit consent flag and auditable metadata (source, purpose, server timestamp, notice version) and are scoped to the business workspace. The API metadata is not, by itself, proof of legally valid consent.
 
