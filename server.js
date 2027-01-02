@@ -494,8 +494,24 @@ Kurallar: price için value 1-100000; marketing ve product için 0-100; strategy
       console.info("AI provider response validated:", { route: "/api/agent/decide", model: modelName, actionType: decision.action.type, marketingUnits: decision.action.type === "marketing" ? decision.action.value : undefined });
       return send(res, 200, { ok: true, model: modelName, decision });
     }
-    if (req.method === "GET" && url.pathname === "/") {
-      const html = await readFile(path.join(root, "index.html"));
+    const publicPages = new Map([
+      ["/", ["index.html", "text/html; charset=utf-8"]],
+      ["/hizmetler", ["services.html", "text/html; charset=utf-8"]],
+      ["/mesafeli-satis", ["distance-sales.html", "text/html; charset=utf-8"]],
+      ["/iptal-iade", ["refund.html", "text/html; charset=utf-8"]],
+      ["/gizlilik", ["privacy.html", "text/html; charset=utf-8"]],
+      ["/kvkk", ["kvkk.html", "text/html; charset=utf-8"]],
+      ["/iletisim", ["contact.html", "text/html; charset=utf-8"]],
+      ["/site.css", ["site.css", "text/css; charset=utf-8"]]
+    ]);
+    if (req.method === "GET" && publicPages.has(url.pathname)) {
+      const [file, contentType] = publicPages.get(url.pathname);
+      const content = await readFile(path.join(root, "website", file));
+      res.writeHead(200, { "content-type": contentType, "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'" });
+      return res.end(content);
+    }
+    if (req.method === "GET" && url.pathname === "/app") {
+      const html = await readFile(path.join(root, "app.html"));
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" });
       return res.end(html);
     }
