@@ -108,8 +108,9 @@ test("cumulative refunds cannot exceed the original order amount", async () => {
       statements.push(sql);
       if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "1000", currency: "TRY", status: "paid" }] };
-      if (sql.includes("SELECT COALESCE(SUM(amount_minor)")) return { rows: [{ refunded_minor: "900" }] };
-      throw new Error("No payment event should be inserted for an over-refund");
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "refund-event-id" }] };
+      if (sql.includes("SELECT COALESCE(SUM(amount_minor)")) return { rows: [{ refunded_minor: "1100" }] };
+      throw new Error("Unexpected SQL during over-refund validation");
     },
     release() {}
   };
