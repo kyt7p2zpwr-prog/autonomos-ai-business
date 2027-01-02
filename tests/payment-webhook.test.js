@@ -21,6 +21,8 @@ test("signed successful payment is persisted, order marked paid and gross ledger
     async query(sql, params) {
       calls.push({ sql, params });
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "pending" }] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [] };
+      if (sql.includes("SELECT COALESCE(SUM(amount_minor)") && sql.includes("payment.succeeded")) return { rows: [{ captured_minor: "0" }] };
       if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "payment-event-id" }] };
       return { rows: [] };
     },
@@ -43,8 +45,8 @@ test("duplicate provider event is idempotent and does not create a second ledger
     async query(sql) {
       calls.push(sql);
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
-      if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
       if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [{ order_id: orderId, event_type: "payment.succeeded", amount_minor: "149000", currency: "TRY" }] };
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
       return { rows: [] };
     },
     release() {}
@@ -87,6 +89,7 @@ test("signed provider fee is recorded as a fee, never gross revenue", async () =
     async query(sql) {
       statements.push(sql);
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [] };
       if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "fee-event-id" }] };
       return { rows: [] };
     },
@@ -108,6 +111,7 @@ test("cumulative refunds cannot exceed the original order amount", async () => {
       statements.push(sql);
       if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "1000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [] };
       if (sql.includes("INSERT INTO payment_events")) return { rows: [{ id: "refund-event-id" }] };
       if (sql.includes("SELECT COALESCE(SUM(amount_minor)")) return { rows: [{ refunded_minor: "1100" }] };
       throw new Error("Unexpected SQL during over-refund validation");
@@ -130,8 +134,8 @@ test("provider event ID collision with different payment content is rejected", a
   const client = {
     async query(sql) {
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: conflictingEvent.orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "pending" }] };
-      if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
       if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [{ order_id: orderId, event_type: "payment.succeeded", amount_minor: "149000", currency: "TRY" }] };
+      if (sql.includes("INSERT INTO payment_events")) return { rows: [] };
       return { rows: [] };
     },
     release() {}
@@ -151,6 +155,7 @@ test("a second distinct successful capture for an already-paid order is rejected
       statements.push(sql);
       if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("SELECT id, business_id, total_minor")) return { rows: [{ id: orderId, business_id: "123e4567-e89b-42d3-a456-426614174000", total_minor: "149000", currency: "TRY", status: "paid" }] };
+      if (sql.includes("SELECT order_id, event_type, amount_minor, currency FROM payment_events")) return { rows: [] };
       if (sql.includes("SELECT COALESCE(SUM(amount_minor)") && sql.includes("payment.succeeded")) return { rows: [{ captured_minor: "149000" }] };
       throw new Error("No second capture may be persisted");
     },
