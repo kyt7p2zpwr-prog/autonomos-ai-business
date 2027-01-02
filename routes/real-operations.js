@@ -1,10 +1,23 @@
 import { ingestPublicResearchSources, listResearchEvidence } from "../research/public-source-service.js";
 import { buildFinanceReconciliation } from "../finance/reconciliation.js";
+import { ingestNormalizedPaymentWebhook } from "../payments/webhook-service.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function handleRealOperations({ req, res, url, pool, send, body }) {
+  const webhookMatch = url.pathname.match(/^\\/api\\/payments\\/webhook\\/([a-z0-9][a-z0-9._-]{1,63})$/);
+  if (req.method === "POST" && webhookMatch) {
+    const provider = webhookMatch[1];
+    const envKey = `PAYMENT_WEBHOOK_SECRET_${provider.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+    const result = await ingestNormalizedPaymentWebhook({
+      pool, provider, rawBody: req.rawBody,
+      signature: req.headers["x-jarvis-signature"],
+      secret: process.env[envKey] || ""
+    });
+    return send(res, result.status, result.body);
+  }
+
   if (req.method === "GET" && url.pathname === "/api/real/finance/reconciliation") {
     const businessId = url.searchParams.get("businessId") || "";
     if (!uuidPattern.test(businessId)) return send(res, 400, { error: "Geçerli businessId gerekli." });
