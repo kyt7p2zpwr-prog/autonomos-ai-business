@@ -37,6 +37,17 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
       await client.query("ROLLBACK");
       return { status: 409, body: { error: "Ödeme tutarı veya para birimi siparişle eşleşmiyor." } };
     }
+    if (eventType === "payment.refunded" || eventType === "payment.partially_refunded") {
+      const refundResult = await client.query(
+        "SELECT COALESCE(SUM(amount_minor), 0)::text AS refunded_minor FROM payment_events WHERE order_id = $1 AND verified = true AND event_type IN ('payment.refunded', 'payment.partially_refunded')",
+        [orderId]
+      );
+      const alreadyRefunded = BigInt(refundResult.rows[0]?.refunded_minor || "0");
+      if (alreadyRefunded + BigInt(amountMinor) > BigInt(order.total_minor)) {
+        await client.query("ROLLBACK");
+        return { status: 409, body: { error: "İade toplamı sipariş tutarını aşamaz." } };
+      }
+    }
     const inserted = await client.query(
       `INSERT INTO payment_events (order_id, provider, provider_event_id, event_type, amount_minor, currency, verified, raw_event)
        VALUES ($1, $2, $3, $4, $5, $6, true, $7::jsonb)
@@ -69,7 +80,11 @@ export async function ingestNormalizedPaymentWebhook({ pool, provider, rawBody, 
         "INSERT INTO ledger_entries (business_id, order_id, entry_type, amount_minor, currency, source, external_reference, description) VALUES ($1, $2, 'refund', $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
         [order.business_id, orderId, amountMinor, currency, `webhook:${provider}`, providerEventId, eventType]
       );
-      if (eventType === "payment.refunded" && String(amountMinor) === String(order.total_minor)) {
+      const refundTotal = await client.query(
+        "SELECT COALESCE(SUM(amount_minor), 0)::text AS refunded_minor FROM payment_events WHERE order_id = $1 AND verified = true AND event_type IN ('payment.refunded', 'payment.partially_refunded')",
+        [orderId]
+      );
+      if (BigInt(refundTotal.rows[0]?.refunded_minor || "0") >= BigInt(order.total_minor)) {
         await client.query("UPDATE orders SET status = 'refunded' WHERE id = $1", [orderId]);
       }
     }
