@@ -105,3 +105,17 @@ test("net proceeds subtract recorded refunds, fees, expenses and taxes using int
     netAfterRecordedRefundsFeesExpensesAndTaxesMinor: "75000"
   }]);
 });
+
+test("reconciliation compares order totals only with successful capture events, not fees or refunds", () => {
+  const report = buildFinanceReconciliation({
+    orders: [{ id: orderId, total_minor: "10000", currency: "TRY", status: "paid" }],
+    paymentEvents: [
+      { order_id: orderId, event_type: "payment.succeeded", amount_minor: "10000", currency: "TRY", verified: true },
+      { order_id: orderId, event_type: "payment.fee", amount_minor: "300", currency: "TRY", verified: true },
+      { order_id: orderId, event_type: "payment.partially_refunded", amount_minor: "500", currency: "TRY", verified: true }
+    ],
+    ledgerEntries: [{ order_id: orderId, entry_type: "revenue", amount_minor: "10000", currency: "TRY" }]
+  });
+  assert.equal(report.discrepancies.some(item => item.type === "payment_amount_mismatch"), false);
+  assert.equal(report.discrepancies.some(item => item.type === "paid_order_without_verified_payment_event"), false);
+});
