@@ -15,7 +15,7 @@ const orderId = "123e4567-e89b-42d3-a456-426614174001";
 const buyerInput = {
   buyer: {
     name: "Test", surname: "Buyer", identityNumber: "11111111111",
-    email: "buyer@example.com", gsmNumber: "+905551112233"
+    email: "buyer@example.com", gsmNumber: "+90 555-111-2233"
   },
   billingAddress: { address: "Test Mah. Test Sok. No: 1", city: "Istanbul", country: "Turkey" }
 };
@@ -57,6 +57,7 @@ test("Checkout Form initialize uses server-side order amount and virtual service
   assert.equal(payload.basketId, orderId);
   assert.equal(payload.basketItems[0].itemType, "VIRTUAL");
   assert.equal(payload.buyer.identityNumber, "11111111111");
+  assert.equal(payload.buyer.gsmNumber, "+905551112233");
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO iyzico_checkout_sessions")), true);
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO customers")), false);
   assert.match(request.options.headers.Authorization, /^IYZWSv2 /);
